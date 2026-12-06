@@ -1,0 +1,406 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Lora;src:url(fonts/Lora-Variable.ttf);font-weight:400 700;font-style:normal}
+@font-face{font-family:Lora;src:url(fonts/Lora-Italic-Variable.ttf);font-weight:400 700;font-style:italic}
+@font-face{font-family:Mont;src:url(fonts/Montserrat.ttf);font-weight:100 900}
+html,body{margin:0;background:#111}
+canvas{display:block;width:540px;height:960px}
+</style></head><body>
+<canvas id="c"></canvas>
+<script>
+// Episode A4 — "Who are the 7 robbers in the sky?" Жетіқарақшы мен Темірқазық
+// ===================== constants =====================
+const W=1080,H=1920,FPS=30,DUR=37.2;
+const cv=document.getElementById('c');cv.width=W;cv.height=H;
+const ctx=cv.getContext('2d');
+const fgC=document.createElement('canvas');fgC.width=W;fgC.height=H;const buf=document.createElement('canvas');buf.width=W;buf.height=H;const bctx=buf.getContext('2d');
+const C={night:'#1E2350',dusk:'#4B3A78',felt:'#B23A2E',saffron:'#F2A93B',camel:'#C8955A',
+  olive:'#8C8A4A',cream:'#F4E9D4',ink:'#22264F',skin:'#C99A6C',iron:'#5d6474',ironL:'#8a92a6',
+  rob:'#2c2350',robD:'#1d1738',robHat:'#3e3270',white:'#EFE7D8',whiteD:'#cfc3aa',blue:'#93A3C4',blueD:'#5f6c8e'};
+
+// ===================== utils =====================
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const ease=t=>{t=clamp(t);return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2};
+const eOut=t=>{t=clamp(t);return 1-Math.pow(1-t,3)};
+const eBack=t=>{t=clamp(t);const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2)};
+const spring=(t,f=9,d=6)=>{if(t<=0)return 0;return 1-Math.exp(-d*t)*Math.cos(f*t)};
+const win=(t,a,b)=>clamp((t-a)/(b-a));
+function rng(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const step12=t=>Math.floor(t*12)/12;
+function hexRGB(h){if(h.startsWith('rgb'))return h.match(/\d+/g).slice(0,3).map(Number);h=h.replace('#','');return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]}
+function mix(h1,h2,t){const a=hexRGB(h1),b=hexRGB(h2);return`rgb(${a.map((v,i)=>Math.round(lerp(v,b[i],t))).join(',')})`}
+
+// ===================== path → jittered paper polygon =====================
+function parsePath(d){const tk=d.match(/[MCLZ]|-?\d*\.?\d+/g);let i=0,pts=[],cx=0,cy=0,cmd;
+  const n=()=>parseFloat(tk[i++]);
+  while(i<tk.length){if(/[MCLZ]/.test(tk[i]))cmd=tk[i++];
+    if(cmd==='M'){cx=n();cy=n();pts.push([cx,cy]);cmd='L'}
+    else if(cmd==='L'){cx=n();cy=n();pts.push([cx,cy])}
+    else if(cmd==='C'){const x1=n(),y1=n(),x2=n(),y2=n(),x=n(),y=n();
+      for(let s=1;s<=14;s++){const u=s/14,v=1-u;pts.push([v*v*v*cx+3*v*v*u*x1+3*v*u*u*x2+u*u*u*x,v*v*v*cy+3*v*v*u*y1+3*v*u*u*y2+u*u*u*y])}cx=x;cy=y}
+    else if(cmd==='Z'){}}
+  return pts}
+function jitter(pts,seed,amp=1.8,stepLen=10){const r=rng(seed),out=[];
+  for(let k=0;k<pts.length;k++){const a=pts[k],b=pts[(k+1)%pts.length];const dx=b[0]-a[0],dy=b[1]-a[1];const L=Math.hypot(dx,dy);
+    const n=Math.max(1,Math.round(L/stepLen));const nx=-dy/(L||1),ny=dx/(L||1);
+    for(let s=0;s<n;s++){const u=s/n,o=(r()-.5)*2*amp;out.push([a[0]+dx*u+nx*o,a[1]+dy*u+ny*o])}}
+  return out}
+let SEED=11;
+function P(d,amp){return jitter(parsePath(d),SEED++,amp)}
+function polyCircle(cx,cy,r,seed,amp=1.6,n=48){const p=[];for(let i=0;i<n;i++){const a=i/n*Math.PI*2;p.push([cx+Math.cos(a)*r,cy+Math.sin(a)*r])}return jitter(p,seed,amp,8)}
+function polyRect(x,y,w,h,seed,amp=1.6){return jitter([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],seed,amp,9)}
+function bbox(p){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const q of p){a=Math.min(a,q[0]);b=Math.min(b,q[1]);c=Math.max(c,q[0]);d=Math.max(d,q[1])}return[a,b,c,d]}
+function tracePoly(g,p){g.beginPath();g.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)g.lineTo(p[i][0],p[i][1]);g.closePath()}
+let SH=1;
+function paper(g,p,color,o={}){
+  g.save();tracePoly(g,p);
+  if(o.shadow!==false){g.shadowColor=o.shc||'rgba(6,5,22,0.45)';g.shadowBlur=(o.sb||10)*SH;g.shadowOffsetX=(o.sx||4)*SH;g.shadowOffsetY=(o.sy||7)*SH}
+  g.fillStyle=color;g.fill();g.restore();
+  if(o.light!==false){const bb=p._bb||(p._bb=bbox(p));g.save();tracePoly(g,p);g.clip();
+    const gr=g.createLinearGradient(0,bb[1],0,bb[3]);gr.addColorStop(0,'rgba(255,250,235,0.18)');gr.addColorStop(.55,'rgba(255,255,255,0)');gr.addColorStop(1,'rgba(20,10,40,0.18)');
+    g.fillStyle=gr;g.fillRect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]);g.restore()}
+  g.save();tracePoly(g,p);g.strokeStyle='rgba(255,248,230,0.24)';g.lineWidth=1.6;g.stroke();g.restore()}
+
+// ===================== the real sky (J2000), projected around the pole =====================
+// facing north: x = -r sin H, y = -r cos H (y down), H = LST - RA. Sky turns counter-clockwise on screen.
+const KPX=40, LST0=12.4;
+function proj(raH,dec){const Hh=(LST0-raH)*Math.PI/12;const r=(90-dec)*KPX;return[-r*Math.sin(Hh),-r*Math.cos(Hh)]}
+const DIP=[ // Dubhe, Merak, Phecda, Megrez, Alioth, Mizar, Alkaid
+ proj(11.062,61.75),proj(11.031,56.38),proj(11.897,53.69),proj(12.257,57.03),proj(12.900,55.96),proj(13.399,54.93),proj(13.792,49.31)];
+const DLINES=[[0,1],[1,2],[2,3],[3,0],[3,4],[4,5],[5,6]];
+const HORIZ=1760; // pole altitude ≈ 43–44° (Almaty) → horizon 44°*40 px below the pole: the Dipper never sets
+function skyRot(t){return -0.012*t-2*Math.PI*ease(win(t,21.8,26.2))}
+function skyOmega(t){return Math.abs(skyRot(t+0.02)-skyRot(t-0.02))/0.04}
+function rot2(p,a){const c=Math.cos(a),s=Math.sin(a);return[p[0]*c-p[1]*s,p[0]*s+p[1]*c]}
+
+// ===================== shapes =====================
+// horse (hooves at y=0, head to the right) — template horse
+const horseBody=P(`M -200 -260 C -210 -320 -150 -340 -80 -335 C 0 -330 80 -335 120 -345 C 150 -380 170 -420 200 -440
+ C 215 -455 250 -455 265 -440 C 285 -420 300 -390 295 -370 C 285 -360 270 -362 255 -375 C 240 -390 220 -370 200 -330
+ C 185 -300 170 -260 140 -240 C 60 -225 -100 -225 -180 -235 C -195 -240 -198 -250 -200 -260 Z`,1.8);
+const horseMane=P(`M 120 -350 C 150 -395 175 -440 215 -452 C 200 -420 175 -385 150 -340 Z`,1.4);
+const horseTail=P(`M -198 -265 C -235 -240 -245 -180 -235 -120 C -220 -170 -205 -220 -185 -250 Z`,1.4);
+const horseEar=P(`M 222 -448 C 222 -470 230 -480 238 -476 C 240 -464 236 -454 232 -446 Z`,1);
+const hLeg=[0,1,2,3].map(i=>polyRect(-12,0,24,190,950+i*7,1));
+// robber (origin = his star at the hat tip, body hangs below)
+const rHat=P(`M 0 0 C 6 20 20 50 38 74 C 14 82 -14 82 -38 74 C -20 50 -6 20 0 0 Z`,1.2);
+const rHead=polyCircle(0,104,32,7101,1.1,30);
+const rMask=P(`M -36 92 C -12 86 12 86 36 92 L 36 112 C 12 108 -12 108 -36 112 Z`,1);
+const rCloak=P(`M -30 134 C -10 128 10 128 30 134 C 48 170 62 220 66 262 C 30 270 -30 270 -66 262 C -62 220 -48 170 -30 134 Z`,1.4);
+const rSash=P(`M -44 196 C -10 190 20 190 50 198 L 52 212 C 20 206 -12 206 -46 212 Z`,1);
+const rBag=polyCircle(0,0,22,7102,1.4,18);
+// peg (origin at the North Star)
+const pegShaft=P(`M -20 40 L 20 40 L 16 300 C 12 330 6 350 0 372 C -6 350 -12 330 -16 300 Z`,1.2);
+const pegBand=polyRect(-24,64,48,18,7201,1);
+const pegBand2=polyRect(-22,250,44,14,7202,1);
+// background
+function ridge(x0,x1,base,peaks,seed,amp=2){let d=`M ${x0} ${base+900} L ${x0} ${base}`;
+  for(const [x,y] of peaks)d+=` L ${x} ${y}`;d+=` L ${x1} ${base} L ${x1} ${base+900} Z`;return jitter(parsePath(d),seed,amp,12)}
+const farMts=ridge(-3400,3400,HORIZ+20,[[-3000,HORIZ-200],[-2600,HORIZ-60],[-2200,HORIZ-330],[-1800,HORIZ-120],[-1400,HORIZ-260],[-1000,HORIZ-80],[-650,HORIZ-300],[-300,HORIZ-140],[60,HORIZ-230],[420,HORIZ-90],[760,HORIZ-320],[1100,HORIZ-130],[1500,HORIZ-280],[1900,HORIZ-80],[2400,HORIZ-240],[2900,HORIZ-100]],301,3);
+function hillsPoly(seed,base,amp,wl,x0,x1){let p=[[x0,base+1400]];for(let x=x0;x<=x1;x+=20)p.push([x,base-amp*(.6+.4*Math.sin(x/wl+seed))*(.7+.3*Math.sin(x/(wl*.37)+seed*2))]);p.push([x1,base+1400]);return jitter(p,seed,1.5,12)}
+const midHills=hillsPoly(7,HORIZ+40,90,260,-3600,3600);
+const groundPoly=jitter([[-4000,HORIZ+60],[0,HORIZ+54],[4000,HORIZ+60],[4000,HORIZ+2600],[-4000,HORIZ+2600]],404,2,14);
+function tuftPoly(seed,h){const r=rng(seed),p=[[-18,0]];const n=5;for(let i=0;i<n;i++){const x=-14+i*7;p.push([x-3+r()*6,-h*(.6+r()*.5)]);p.push([x+3,-6])}p.push([18,0]);return jitter(p,seed,.8,6)}
+const tufts=[];{const r=rng(55);for(let i=0;i<70;i++)tufts.push({x:-3000+r()*6000,s:.8+r()*1.0,p:tuftPoly(700+i,40+r()*40),c:r()})}
+const fgGrass=[];{const r=rng(66);for(let i=0;i<34;i++)fgGrass.push({x:-3000+i*180+r()*80,s:1.1+r()*0.7,p:tuftPoly(800+i,70+r()*50)})}
+const yurtDome=P(`M -90 0 L -90 -60 C -80 -110 -40 -130 0 -132 C 40 -130 80 -110 90 -60 L 90 0 Z`,1.3);
+const yurtDoor=polyRect(-20,-62,40,62,606,1);
+const yurtBand=polyRect(-90,-62,180,10,607,.8);
+const bgStars=[];{const r=rng(99);for(let i=0;i<300;i++){const rr=Math.sqrt(r())*2700+60;bgStars.push({r:rr,a:r()*Math.PI*2,s:1+r()*2.8,ph:r()*6})}}
+const rayPoly=jitter([[-18,-160],[18,-160],[6,-520],[-6,-520]],3001,1.5,10);
+const sunOuter=polyCircle(0,0,130,3002,2.2);const sunInner=polyCircle(0,0,96,3003,1.6);
+const crackPts=[];{const r=rng(4242);for(let x=-1500;x<=1500;x+=60)crackPts.push([x,-560+x*0.08+(r()-.5)*110])}
+const sheets=[jitter([[0,0],[1280,0],[1280,1920],[0,1920]],3501,6,18)];
+const strips={};const cardPoly=jitter([[0,0],[650,0],[650,250],[0,250]],2001,2.2,10);
+const endPanel=jitter([[0,0],[830,0],[830,1150],[0,1150]],2002,2.6,12);
+const grain=document.createElement('canvas');grain.width=540;grain.height=960;{const g=grain.getContext('2d');const id=g.createImageData(540,960);const r=rng(5);
+  for(let i=0;i<id.data.length;i+=4){const v=110+r()*60|0;id.data[i]=id.data[i+1]=id.data[i+2]=v;id.data[i+3]=255}g.putImageData(id,0,0)}
+
+// ===================== story state =====================
+const SWAP=30.6; // page-turn to the star chart
+function isChart(t){return t>=SWAP}
+function dawnAmt(t){return isChart(t)?0:ease(win(t,26.4,28.4))}
+function wakeAmt(t,i){return eBack(win(t,13.4+i*0.09,13.9+i*0.09))}
+function lungeAmt(t){return eBack(win(t,18.3,19.1))*(1-ease(win(t,20.9,21.7)))}
+function robberFade(t){return isChart(t)?0.16:1-ease(win(t,26.7,27.7))}
+function robberPos(t,i){const a=skyRot(t);let p=rot2(DIP[i],a);const l=lungeAmt(t)*0.2;return[p[0]*(1-l),p[1]*(1-l)]}
+const HR=500;
+function horseAngle(t,k){return (k?-0.32:Math.PI+0.32)+skyRot(t)-0.32*(clamp(t,8.4,26.4)-8.4)}
+function horsePos(t,k){const a=horseAngle(t,k);const pull=1+0.06*lungeAmt(t);return[Math.cos(a)*HR*pull,Math.sin(a)*HR*pull]}
+function horseWalking(t){return t>=8.4&&t<26.4}
+function leaderAt(t){const p=robberPos(t,0);return{x:p[0],y:p[1]+95}}
+
+// ===================== camera =====================
+const L1=leaderAt(15.6),L2=leaderAt(17.6);
+const K=[ // t, x, y, zoom, rot
+ [0.0,60,-1530,0.9,0.02],[2.7,40,-1500,0.8,-0.01],[3.5,0,-200,0.95,0.0],[5.6,0,30,1.25,0.012],[8.0,0,10,1.12,-0.01],
+ [9.2,0,-80,0.74,0.0],[12.6,0,-90,0.7,0.015],[13.9,40,-1220,0.82,-0.01],[15.6,L1.x+30,L1.y,1.35,0.02],[17.6,L2.x+90,L2.y-20,1.12,0.0],
+ [18.6,-100,-660,0.62,0.0],[21.4,-100,-690,0.66,0.012],[22.4,0,-320,0.37,0.0],[24.4,0,-340,0.36,-0.03],[26.2,0,-600,0.52,0.0],
+ [27.8,0,-680,0.56,0.0],[29.2,0,1250,0.75,0.0],[30.4,-60,1330,0.8,0.01],[30.8,0,-780,0.47,0.0],[34.8,0,-800,0.5,0.0],[37.2,0,-810,0.52,0.0]];
+function camAt(t){if(t<=K[0][0])return{x:K[0][1],y:K[0][2],z:K[0][3],r:K[0][4]};const n=K.length;if(t>=K[n-1][0]){const k=K[n-1];return{x:k[1],y:k[2],z:k[3],r:k[4]}}
+  let i=0;while(K[i+1][0]<=t)i++;const k0=K[i],k1=K[i+1],h=k1[0]-k0[0],s=(t-k0[0])/h;
+  const val=(j,f=v=>v)=>{const p0=f(k0[j]),p1=f(k1[j]);const tan=(a)=>{if(a<=0||a>=n-1)return 0;const d0=(f(K[a][j])-f(K[a-1][j]))/(K[a][0]-K[a-1][0]),d1=(f(K[a+1][j])-f(K[a][j]))/(K[a+1][0]-K[a][0]);if(d0*d1<=0)return 0;const m=(f(K[a+1][j])-f(K[a-1][j]))/(K[a+1][0]-K[a-1][0]);const lim=3*Math.min(Math.abs(d0),Math.abs(d1));return Math.sign(m)*Math.min(Math.abs(m),lim)};
+    const m0=tan(i)*h,m1=tan(i+1)*h;const s2=s*s,s3=s2*s;return(2*s3-3*s2+1)*p0+(s3-2*s2+s)*m0+(-2*s3+3*s2)*p1+(s3-s2)*m1};
+  return{x:val(1),y:val(2),z:Math.exp(val(3,Math.log)),r:val(4)}}
+function setLayer(g,cam,p){const z=1+(cam.z-1)*p;g.setTransform(1,0,0,1,0,0);g.translate(W/2,H/2);g.rotate(cam.r*p);g.scale(z,z);g.translate(-cam.x*p,-cam.y*p);SH=Math.min(2.2,z*(.6+.4*p))}
+function toScreen(cam,x,y){const cs=Math.cos(cam.r),sn=Math.sin(cam.r);const dx=(x-cam.x)*cam.z,dy=(y-cam.y)*cam.z;return[W/2+dx*cs-dy*sn,H/2+dx*sn+dy*cs]}
+
+// ===================== drawing: stars, peg, horses, robbers =====================
+function sparkle(g,x,y,r,col,alpha=1,glow=true){g.save();g.translate(x,y);g.globalAlpha*=alpha;
+  if(glow){const rg=g.createRadialGradient(0,0,0,0,0,r*4);rg.addColorStop(0,'rgba(255,236,180,0.55)');rg.addColorStop(1,'rgba(255,220,150,0)');g.fillStyle=rg;g.beginPath();g.arc(0,0,r*4,0,7);g.fill()}
+  g.fillStyle=col;g.beginPath();for(let i=0;i<8;i++){const a=i*Math.PI/4-Math.PI/2;const rr=i%2?r*0.32:r;g.lineTo(Math.cos(a)*rr,Math.sin(a)*rr)}g.closePath();g.fill();
+  g.beginPath();g.arc(0,0,r*0.32,0,7);g.fillStyle='#fffaf0';g.fill();g.restore()}
+function drawBgStars(g,t,cam){const a0=skyRot(t);const om=skyOmega(t);const fade=1-dawnAmt(t);if(fade<=0.01)return;
+  g.save();g.rotate(a0);
+  for(const s of bgStars){const tw=.55+.45*Math.sin(step12(t)*3+s.ph);const al=tw*fade*0.9;
+    if(om>0.25){g.strokeStyle=`rgba(255,245,220,${al*0.75})`;g.lineWidth=s.s*1.6;g.lineCap='round';g.beginPath();g.arc(0,0,s.r,s.a,s.a+om*0.16);g.stroke()}
+    else{g.fillStyle=`rgba(255,245,220,${al})`;g.beginPath();g.arc(Math.cos(s.a)*s.r,Math.sin(s.a)*s.r,s.s*1.25,0,7);g.fill()}}
+  g.restore()}
+function drawDipperLines(g,t,alpha,prog=1,width=5){if(alpha<=0)return;const a=skyRot(t);const pts=DIP.map((p,i)=>robberPos(t,i));
+  g.save();g.strokeStyle=`rgba(244,233,212,${alpha})`;g.lineWidth=width;g.lineCap='round';g.setLineDash([18,14]);
+  DLINES.forEach(([i,j],k)=>{const u=clamp(prog*DLINES.length-k);if(u<=0)return;const A=pts[i],B=pts[j];g.beginPath();g.moveTo(A[0],A[1]);g.lineTo(lerp(A[0],B[0],u),lerp(A[1],B[1],u));g.stroke()});
+  g.setLineDash([]);g.restore()}
+function drawPeg(g,t,alpha=1){if(t<3.3)return;const land=eBack(win(t,3.3,3.75));if(land<=0)return;g.save();g.globalAlpha*=alpha;
+  const drop=(1-clamp(land))*-500;g.translate(0,drop);
+  // rings of light while it lands
+  if(t>3.6&&t<4.6){const u=win(t,3.6,4.6);g.strokeStyle=`rgba(255,220,150,${0.7*(1-u)})`;g.lineWidth=6;g.beginPath();g.arc(0,0,60+u*380,0,7);g.stroke()}
+  paper(g,pegShaft,C.iron,{sb:12,sy:8});paper(g,pegBand,C.ironL,{shadow:false,light:false});paper(g,pegBand2,C.ironL,{shadow:false,light:false});
+  g.strokeStyle=C.ironL;g.lineWidth=12;g.beginPath();g.ellipse(0,18,44,18,0,0,7);g.stroke();
+  g.strokeStyle='rgba(255,250,235,.35)';g.lineWidth=3;g.beginPath();g.ellipse(0,15,44,18,0,Math.PI,2*Math.PI);g.stroke();
+  const pulse=1+0.08*Math.sin(t*5);sparkle(g,0,0,46*pulse,'#fff1c4',1);
+  g.restore()}
+function horseHalter(t,k){const p=horsePos(t,k);const face=horseFace(t,k);const S=0.6;return[p[0]+face*262*S,p[1]+110-410*S]}
+function horseFace(t,k){const a=horseAngle(t,k);const vx=Math.sin(a); // CCW motion → velocity ∝ (sin a, -cos a)
+  if(!horseWalking(t)){return k?-1:1} return vx>0?1:-1}
+function drawRope(g,t,k,alpha){const [hx,hy]=horseHalter(t,k);const taut=lungeAmt(t);const sag=lerp(70,0,clamp(taut*1.4));
+  g.save();g.globalAlpha*=alpha;g.strokeStyle='#c9a46a';g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(0,40);
+  g.quadraticCurveTo(hx*0.5,(hy+40)*0.5+sag,hx,hy);g.stroke();
+  g.strokeStyle='rgba(90,60,30,.6)';g.lineWidth=2;g.setLineDash([6,9]);g.stroke();g.setLineDash([]);g.restore()}
+function drawHorse(g,t,k,alpha){const [x,y]=horsePos(t,k);const ts=step12(t);const walk=horseWalking(t);const face=horseFace(t,k);
+  const col=k?C.blue:C.white,colD=k?C.blueD:C.whiteD,mane=k?'#4b5674':'#b5a88d';
+  const ph=ts*7+k*1.3;const sw=walk?0.28:0;const rear=lungeAmt(t)*0.18;
+  g.save();g.globalAlpha*=alpha;g.translate(x,y+110);g.scale(face*0.6,0.6);g.rotate(-rear);
+  const bob=walk?Math.abs(Math.sin(ph))*-8:Math.sin(ts*1.7+k)*3;
+  [[-150,colD,ph],[100,colD,ph+Math.PI]].forEach(([lx,c,p],i)=>{g.save();g.translate(lx,-236+bob*0.3);g.rotate(sw*Math.sin(p));paper(g,hLeg[i],c,{sy:3,light:false});g.restore()});
+  g.save();g.translate(0,bob);paper(g,horseTail,mane);paper(g,horseBody,col,{sb:14});paper(g,horseMane,mane,{shadow:false});paper(g,horseEar,colD,{shadow:false});
+  g.fillStyle='#1b1410';g.beginPath();g.arc(258,-420,6,0,7);g.fill();
+  // halter
+  g.strokeStyle='#8a3a2e';g.lineWidth=6;g.beginPath();g.moveTo(236,-446);g.lineTo(282,-376);g.moveTo(240,-400);g.lineTo(292,-394);g.stroke();
+  // its star (each horse is a star)
+  sparkle(g,0,-300,26,'#fff3cf',0.95);
+  g.restore();
+  [[-120,col,ph+Math.PI],[130,col,ph]].forEach(([lx,c,p],i)=>{g.save();g.translate(lx,-232+bob*0.3);g.rotate(-sw*Math.sin(p));paper(g,hLeg[i+2],c,{sy:3,light:false});g.restore()});
+  g.restore()}
+function drawRobber(g,t,i,cam){const [x,y]=robberPos(t,i);const ts=step12(t);const fade=robberFade(t);
+  const wk=isChart(t)?1:wakeAmt(t,i);const lurk=t>=1.15;
+  const S=0.78*(1-0.5*(1-fade)*(isChart(t)?0:1));
+  const ang=Math.atan2(-y,-x);const dir=Math.cos(ang); // toward the peg
+  let bodyA=(lurk?0.22:0)+(0.78*clamp(wk));bodyA*=fade;
+  // star always shines
+  const tw=.8+.2*Math.sin(step12(t)*4+i*1.7);
+  const starA=isChart(t)?1:(1-dawnAmt(t)*0.98);
+  g.save();g.translate(x,y);
+  if(bodyA>0.01){g.save();g.globalAlpha*=bodyA;
+    const sp=skyOmega(t);const run=sp>0.4;const tiptoe=t>13.4&&t<18.3;
+    const bob=tiptoe?Math.abs(Math.sin(ts*6+i))*-12:run?Math.abs(Math.sin(ts*10+i))*-10:Math.sin(ts*2+i)*2;
+    const lean=tiptoe?dir*0.12:run?-0.25:lungeAmt(t)*dir*0.3;
+    const s=S*(t<13.4||isChart(t)?1:clamp(wk,0,1.2)*0.25+0.75);
+    g.scale(s,s);g.translate(0,bob);
+    g.save();g.translate(0,130);g.rotate(lean);g.translate(0,-130);
+    // legs/feet
+    const step=run?Math.sin(ts*10+i)*16:tiptoe?Math.sin(ts*6+i)*8:0;
+    g.fillStyle=C.robD;for(const sx of[-1,1]){g.beginPath();g.ellipse(sx*24+sx*step,268,20,10,0,0,7);g.fill()}
+    paper(g,rCloak,C.rob,{sb:10});paper(g,rSash,C.saffron,{shadow:false,light:false});
+    // arms: reach toward the peg while lunging
+    const reach=lungeAmt(t);g.strokeStyle=C.robD;g.lineWidth=20;g.lineCap='round';
+    for(const sx of[-1,1]){const tx=sx*46+dir*reach*110,ty=170+reach*-30+(tiptoe&&sx===dir?-40:0);g.beginPath();g.moveTo(sx*26,150);g.quadraticCurveTo(sx*52,170,tx,ty);g.stroke();g.fillStyle=C.skin;g.beginPath();g.arc(tx,ty,10,0,7);g.fill()}
+    if(i===0){g.save();g.translate(-dir*60,236);paper(g,rBag,'#7a5a3a',{sb:6});g.restore()}
+    paper(g,rHead,C.skin,{sb:6});paper(g,rMask,C.felt,{shadow:false,light:false});
+    paper(g,rHat,C.robHat,{sb:6});
+    g.restore();g.restore()}
+  // eyes (visible even while lurking in the dark)
+  if(lurk&&fade>0.02&&!isChart(t)){g.save();const s=S;g.scale(s,s);
+    const bl=((step12(t)+i*0.37)%3.1)<0.12?0.15:1;const open=eOut(win(t,1.15+i*0.05,1.35+i*0.05));
+    const tip=(t>13.4&&t<18.3)?Math.abs(Math.sin(ts*6+i))*-12:0;
+    for(const ex of[-12,12]){g.fillStyle=`rgba(255,240,200,${fade})`;g.beginPath();g.ellipse(ex+dir*5,99+tip,7,7*bl*open,0,0,7);g.fill();
+      g.fillStyle=`rgba(20,14,30,${fade})`;g.beginPath();g.arc(ex+dir*8,100+tip,3.2*open,0,7);g.fill()}
+    g.restore()}
+  sparkle(g,0,0,30*tw,'#fff1c4',starA);
+  g.restore()}
+
+// ===================== world =====================
+const SKY={night:['#0f1438','#2d2a66'],dawn:['#7fb0d8','#f6c47a'],chart:['#121a44','#283066']};
+function drawWorld(g,t){const cam=camAt(t);const chart=isChart(t);const dawn=dawnAmt(t);
+  g.setTransform(1,0,0,1,0,0);
+  let sk=chart?SKY.chart:[mix(SKY.night[0],SKY.dawn[0],dawn),mix(SKY.night[1],SKY.dawn[1],dawn)];
+  const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,sk[0]);gr.addColorStop(1,sk[1]);g.fillStyle=gr;g.fillRect(0,0,W,H);
+  // milky haze band
+  setLayer(g,cam,1);
+  g.save();g.rotate(skyRot(t));g.globalAlpha=0.10*(1-dawn);const hz=g.createLinearGradient(-2000,-1800,2000,800);hz.addColorStop(0,'rgba(180,170,255,0)');hz.addColorStop(.5,'rgba(200,190,255,1)');hz.addColorStop(1,'rgba(180,170,255,0)');g.fillStyle=hz;g.fillRect(-3000,-3000,6000,6000);g.restore();
+  drawBgStars(g,t,cam);
+  // the tear in the sky (end of the world)
+  drawCrack(g,t);
+  // constellation lines
+  if(!chart){const la=t<3.2?0.55*eOut(win(t,0.15,0.9))*(1-win(t,2.9,3.4)):0.12*(1-dawn);drawDipperLines(g,t,la,t<3.2?eOut(win(t,0.15,1.0)):1,6)}
+  else drawChart(g,t,cam);
+  // horses + ropes + peg
+  const hA=chart?0.18:1-ease(win(t,27.0,28.2));
+  if(hA>0.01){for(const k of[0,1])drawRope(g,t,k,hA*clamp((t-3.3)/0.4));for(const k of[0,1]){const [hx,hy]=horsePos(t,k);if(hy<0)drawHorse(g,t,k,hA)}}
+  drawPeg(g,t,chart?0.9:1-ease(win(t,27.0,28.0)));
+  if(hA>0.01){for(const k of[0,1]){const [hx,hy]=horsePos(t,k);if(hy>=0)drawHorse(g,t,k,hA)}}
+  // robbers
+  for(let i=0;i<7;i++)drawRobber(g,t,i,cam);
+  // sun at dawn
+  if(!chart&&dawn>0){const sun=eOut(win(t,26.6,29.8));g.save();g.translate(330,lerp(HORIZ+180,HORIZ-210,sun));const rr=step12(t)*0.25;
+    for(let i=0;i<14;i++){g.save();g.rotate(i/14*Math.PI*2+rr);g.globalAlpha=0.5*sun;paper(g,rayPoly,'#ffd27a',{shadow:false,light:false});g.restore()}
+    g.globalAlpha=1;paper(g,sunOuter,'#f6b34a',{shadow:false});paper(g,sunInner,'#ffd885',{shadow:false,light:false});g.restore()}
+  // steppe at the bottom
+  const blurFar=Math.max(0,(cam.z-1.0))*1.4;
+  paper(g,farMts,mix('#2c3168','#7a86b8',dawn),{sb:14});
+  paper(g,midHills,mix('#2f3a36','#a7a35a',dawn),{sb:14});
+  paper(g,groundPoly,mix('#353b2a','#9c9a50',dawn),{sb:10,sy:-4});
+  for(const f of tufts){g.save();g.translate(f.x,HORIZ+60);g.scale(f.s,f.s);paper(g,f.p,f.c>.5?mix('#283019','#4f5a2c',dawn):mix('#333d20','#66703a',dawn),{shadow:false,light:false});g.restore()}
+  g.save();g.translate(-260,HORIZ+70);g.scale(1.5,1.5);paper(g,yurtDome,mix('#9a93a8','#efe4cf',dawn),{sb:8});paper(g,yurtBand,C.felt,{shadow:false,light:false});paper(g,yurtDoor,C.felt,{shadow:false});
+  // warm light in the door at night
+  if(!chart||true){g.fillStyle=`rgba(255,200,110,${0.55*(1-dawn)})`;g.fillRect(-14,-56,28,56)}
+  g.restore();
+  // foreground grass (DOF blur)
+  {const fg=fgC.getContext('2d');fg.setTransform(1,0,0,1,0,0);fg.clearRect(0,0,W,H);setLayer(fg,cam,1.3);
+    for(const f of fgGrass){fg.save();fg.translate(f.x,HORIZ+560);fg.scale(f.s,f.s);tracePoly(fg,f.p);fg.fillStyle=mix('#141a10','#3a4420',dawn);fg.fill();fg.restore()}
+    g.setTransform(1,0,0,1,0,0);g.filter='blur(7px)';g.drawImage(fgC,0,0);g.filter='none'}
+  g.setTransform(1,0,0,1,0,0);
+  // dawn glow from the horizon
+  if(dawn>0){const [sx,sy]=toScreen(cam,330,HORIZ);g.globalCompositeOperation='screen';const rg=g.createRadialGradient(sx,sy,10,sx,sy,1500);rg.addColorStop(0,`rgba(255,200,110,${0.55*dawn})`);rg.addColorStop(1,'rgba(255,170,80,0)');g.fillStyle=rg;g.fillRect(0,0,W,H);g.globalCompositeOperation='source-over'}
+  // peg glow at night
+  if(!chart&&t>3.4){const [sx,sy]=toScreen(cam,0,0);const a=0.28*(1-dawn);g.globalCompositeOperation='screen';const rg=g.createRadialGradient(sx,sy,0,sx,sy,520*cam.z+120);rg.addColorStop(0,`rgba(255,226,160,${a})`);rg.addColorStop(1,'rgba(255,210,140,0)');g.fillStyle=rg;g.fillRect(0,0,W,H);g.globalCompositeOperation='source-over'}
+  // flash on the crack
+  if(t>19.0&&t<19.5){g.fillStyle=`rgba(255,120,90,${0.35*(1-win(t,19.0,19.5))})`;g.fillRect(0,0,W,H)}
+  // page-turn sheet
+  {const u=win(t,SWAP-0.32,SWAP+0.32);if(u>0&&u<1){const x=lerp(W+80,-W-480,ease(u));
+    g.save();g.setTransform(1,0,0,1,0,0);g.translate(x,0);SH=1.4;paper(g,sheets[0],C.saffron,{sb:30,sx:-12,sy:0,shc:'rgba(0,0,0,.45)'});
+    ornament(g,640,960,4,C.cream,.55);g.restore()}}
+}
+function drawCrack(g,t){const o=eBack(win(t,19.0,19.45))*(1-ease(win(t,20.9,21.5)));if(o<=0.005)return;const w=o*48;
+  const top=crackPts.map(([x,y],i)=>[x,y-w*(0.6+0.4*Math.sin(i*1.3))]);const bot=crackPts.map(([x,y],i)=>[x,y+w*(0.6+0.4*Math.cos(i*1.7))]).reverse();
+  const poly=top.concat(bot);g.save();tracePoly(g,poly);g.shadowColor='rgba(255,90,60,0.9)';g.shadowBlur=40;g.fillStyle='#120610';g.fill();g.shadowBlur=0;
+  g.strokeStyle='rgba(255,150,110,0.9)';g.lineWidth=5;g.stroke();
+  // little paper flakes falling from the tear
+  const r=rng(77);for(let k=0;k<16;k++){const x0=-1300+r()*2600;const y0=-560+x0*0.08;const u=clamp((t-19.05-r()*0.3)/1.6);if(u<=0)continue;
+    g.save();g.translate(x0+Math.sin(u*6+k)*30,y0+u*600);g.rotate(u*5+k);g.globalAlpha=(1-u)*0.9;g.fillStyle=k%2?'#2a2a60':'#3a3170';g.fillRect(-14,-9,28,18);g.restore()}
+  g.restore()}
+function drawChart(g,t,cam){const pr=eOut(win(t,30.95,31.9));drawDipperLines(g,t,0.95,pr,7);
+  // pointer: Merak → Dubhe → North Star
+  const pu=eOut(win(t,32.8,33.8));if(pu>0){const A=robberPos(t,1),B=robberPos(t,0);const dx=B[0]-A[0],dy=B[1]-A[1];
+    // extend until closest to the pole
+    const L=Math.hypot(dx,dy);const ux=dx/L,uy=dy/L;const sEnd=-(A[0]*ux+A[1]*uy)-40;const ex=A[0]+ux*sEnd*pu,ey=A[1]+uy*sEnd*pu;
+    g.save();g.strokeStyle=C.saffron;g.lineWidth=9;g.lineCap='round';g.setLineDash([26,18]);g.lineDashOffset=-t*60;g.beginPath();g.moveTo(A[0],A[1]);g.lineTo(ex,ey);g.stroke();g.setLineDash([]);
+    if(pu>0.95){g.translate(ex,ey);g.rotate(Math.atan2(uy,ux));g.fillStyle=C.saffron;g.beginPath();g.moveTo(26,0);g.lineTo(-24,-22);g.lineTo(-24,22);g.closePath();g.fill()}
+    g.restore();
+    // highlight rings on the two pointer stars
+    for(const P0 of[A,B]){g.save();g.strokeStyle=`rgba(242,169,59,${pu})`;g.lineWidth=6;g.beginPath();g.arc(P0[0],P0[1],62+6*Math.sin(t*6),0,7);g.stroke();g.restore()}}
+  // circling arrow around the North Star (counter-clockwise, as seen facing north)
+  const au=eOut(win(t,31.2,32.4));if(au>0){const c=DIP.map((p,i)=>robberPos(t,i)).reduce((a,p)=>[a[0]+p[0]/7,a[1]+p[1]/7],[0,0]);const a0=Math.atan2(c[1],c[0])-0.5;const R=Math.hypot(c[0],c[1])*0.52;
+    const a1=a0-1.9*au;g.save();g.strokeStyle='rgba(244,233,212,.85)';g.lineWidth=10;g.lineCap='round';g.beginPath();g.arc(0,0,R,a0,a1,true);g.stroke();
+    if(au>0.9){g.translate(Math.cos(a1)*R,Math.sin(a1)*R);g.rotate(a1-Math.PI/2);g.fillStyle='rgba(244,233,212,.9)';g.beginPath();g.moveTo(-34,0);g.lineTo(18,-26);g.lineTo(18,26);g.closePath();g.fill()}
+    g.restore()}
+}
+function ornament(g,x,y,s,col,alpha=1){g.save();g.translate(x,y);g.scale(s,s);g.globalAlpha*=alpha;g.strokeStyle=col;g.lineWidth=7;g.lineCap='round';
+  for(const sx of[-1,1]){g.beginPath();g.moveTo(0,10);g.bezierCurveTo(sx*0,-20,sx*40,-40,sx*50,-10);g.bezierCurveTo(sx*56,10,sx*30,18,sx*26,0);g.stroke()}
+  g.beginPath();g.moveTo(0,10);g.lineTo(0,34);g.stroke();g.restore()}
+
+// ===================== UI: captions, cards =====================
+function strip(key,w,h){if(!strips[key])strips[key]=jitter([[0,0],[w,0],[w,h],[0,h]],key.length*97+w,3.2,9);return strips[key]}
+const HI=/^(star|horses|robbers|dawn)$/i;
+const CAPS=[
+ {a:3.2,b:5.6,l:['Kazakhs call the North Star','Темірқазық — the Iron Stake.']},
+ {a:5.7,b:8.2,l:['It stays in one place','all night long.']},
+ {a:8.6,b:10.7,l:['Two horses are tied to it:','Ақбозат and Көкбозат.']},
+ {a:10.8,b:13.0,l:['All night, they walk','round and round it.']},
+ {a:13.4,b:15.6,l:['But seven robbers','want to steal the horses!']},
+ {a:15.7,b:17.8,l:['The Big Dipper! Kazakhs call it','Жетіқарақшы — the Seven Robbers.']},
+ {a:18.2,b:21.4,l:['Old stories say: if they steal','the horses, the world will end!']},
+ {a:21.8,b:24.0,l:['Every night, they go round','and round the Iron Stake…']},
+ {a:24.1,b:26.2,l:['…but they never catch them.']},
+ {a:26.6,b:30.2,l:['Then dawn comes,','and the robbers disappear.']},
+ {a:30.9,b:32.7,l:['Look north tonight: the 7 stars','really circle the North Star.']},
+ {a:32.8,b:34.6,l:['The 2 end stars of the bowl','point to the Iron Stake.']},
+];
+const CARDS=[
+ {a:4.2,b:7.9,en:'STAR',ip:'/stɑː/',kz:'жұлдыз'},
+ {a:9.6,b:12.9,en:'HORSE',ip:'/hɔːs/',kz:'ат'},
+ {a:14.2,b:17.6,en:'ROBBER',ip:'/ˈrɒbə/',kz:'қарақшы'},
+ {a:27.2,b:30.1,en:'DAWN',ip:'/dɔːn/',kz:'таң'},
+];
+function drawCaption(g,c,t){if(t<c.a-0.01||t>c.b+0.3)return;let fs=50;g.font=`700 ${fs}px Lora`;
+  let widths=c.l.map(s=>g.measureText(s).width);if(Math.max(...widths)>800){fs=Math.floor(50*800/Math.max(...widths));g.font=`700 ${fs}px Lora`;widths=c.l.map(s=>g.measureText(s).width)}
+  const lh=fs*1.32;const w=Math.max(...widths)+70,h=c.l.length*lh+44;
+  const cx=495,y0=300;const u=eOut(win(t,c.a,c.a+0.28));const out=eOut(win(t,c.b,c.b+0.28));
+  g.save();g.translate(cx,y0-out*40);g.globalAlpha=1-out;g.rotate(-0.012);
+  g.save();g.scale(u,1);g.translate(-w/2,0);paper(g,strip('cap'+c.a,Math.round(w),Math.round(h)),C.cream,{sb:14,sy:8,shc:'rgba(0,0,0,.35)'});g.restore();
+  let y=30;g.textBaseline='top';g.textAlign='left';
+  let k=0;c.l.forEach((line,li)=>{const words=line.split(' ');g.font=`700 ${fs}px Lora`;let x=-widths[li]/2;
+    words.forEach(wd=>{g.font=`700 ${fs}px Lora`;const tw=g.measureText(wd+' ').width;const st=c.a+0.18+k*0.075;const p=eBack(win(t,st,st+0.32));
+      if(p>0){g.save();g.globalAlpha=(1-out)*clamp(p);g.translate(x,y+li*lh+(1-p)*-26);g.rotate((1-p)*-0.12);
+        const bare=wd.replace(/[.,!?:…]+$/,'').replace(/^…/,'');const hi=HI.test(bare);g.fillStyle=hi?C.felt:C.ink;g.fillText(wd,0,0);
+        if(hi){const off=wd.startsWith('…')?g.measureText('…').width:0;g.fillRect(off,fs*1.08,g.measureText(bare).width,4)}g.restore()}
+      x+=tw;k++})});
+  g.restore()}
+function drawCard(g,c,t){if(t<c.a||t>c.b+0.4)return;const inn=spring(t-c.a,10,5.5);const out=eOut(win(t,c.b,c.b+0.35));
+  g.save();const x=110+(1-clamp(inn,0,1.2))*-900+out*1100,y=1240-out*80;
+  g.translate(x+325,y-60);g.rotate(Math.sin((t-c.a)*7)*Math.exp(-(t-c.a)*2.6)*0.25-0.035);g.translate(-325,60);
+  g.strokeStyle='rgba(244,233,212,.8)';g.lineWidth=3;g.beginPath();g.moveTo(325,-120);g.lineTo(325,24);g.stroke();
+  paper(g,cardPoly,C.cream,{sb:18,sy:10,shc:'rgba(0,0,0,.4)'});
+  g.fillStyle='#2b2b2b';g.beginPath();g.arc(325,28,10,0,7);g.fill();
+  paper(g,jitter([[0,190],[650,190],[650,250],[0,250]],c.a*10|0,1.6,9),C.felt,{shadow:false,light:false});
+  g.textAlign='center';g.textBaseline='alphabetic';
+  g.fillStyle=C.ink;g.font='800 84px Mont';g.fillText(c.en,325,132);
+  g.font='italic 500 38px Lora';g.fillStyle='#6b5a4a';g.fillText(c.ip,325,178);
+  g.font='700 44px Lora';g.fillStyle=C.cream;g.fillText(c.kz,325,236);
+  ornament(g,50,92,.55,C.felt,.8);ornament(g,600,92,.55,C.felt,.8);
+  g.restore()}
+function drawHook(g,t){if(t>3.3)return;const out=eOut(win(t,2.9,3.2));g.save();g.globalAlpha=1-out;g.translate(0,-out*60);
+  g.textAlign='center';g.textBaseline='alphabetic';
+  const items=[{s:'Who are the',y:420,f:'800 76px Mont',c:C.cream,t:0.04,max:820},{s:'7 ROBBERS',y:590,f:'900 150px Mont',c:C.saffron,t:0.3,max:840},{s:'in the sky?',y:690,f:'800 76px Mont',c:C.cream,t:0.55,max:820}];
+  for(const it of items){const p=eBack(win(t,it.t,it.t+0.3));if(p<=0)continue;g.save();g.translate(495,it.y);g.font=it.f;const mw=g.measureText(it.s).width;const fit=Math.min(1,it.max/mw);g.scale(p*fit,p*fit);g.rotate((1-p)*0.2);
+    g.lineWidth=14;g.strokeStyle='rgba(12,10,40,.85)';g.lineJoin='round';
+    if(it.s==='7 ROBBERS'){const sh=Math.sin(step12(t)*40)*3*clamp(1-(t-.6));g.translate(sh,0)}
+    g.strokeText(it.s,0,0);g.fillStyle=it.c;g.fillText(it.s,0,0);g.restore()}
+  const kp=eOut(win(t,1.15,1.45));if(kp>0){g.globalAlpha=(1-out)*kp;g.font='italic 700 50px Lora';g.lineWidth=10;g.strokeStyle='rgba(12,10,40,.85)';const s='Жетіқарақшы мен Темірқазық';g.strokeText(s,495,790+(1-kp)*20);g.fillStyle='#ffd885';g.fillText(s,495,790+(1-kp)*20)}
+  g.restore()}
+function drawLabels(g,t,cam){if(!isChart(t)||t>35.2)return;const a=eOut(win(t,31.4,31.9))*(1-eOut(win(t,34.8,35.2)));if(a<=0)return;
+  g.save();g.setTransform(1,0,0,1,0,0);g.globalAlpha=a;g.textAlign='center';g.font='800 38px Mont';g.lineWidth=8;g.strokeStyle='rgba(12,10,40,.85)';g.lineJoin='round';
+  const [px,py]=toScreen(cam,0,0);g.strokeText('NORTH STAR',px,py+92);g.fillStyle=C.cream;g.fillText('NORTH STAR',px,py+92);
+  g.font='italic 700 34px Lora';g.strokeText('Темірқазық',px,py+134);g.fillStyle='#ffd885';g.fillText('Темірқазық',px,py+134);
+  const c=DIP.map((p,i)=>robberPos(t,i)).reduce((a,p)=>[a[0]+p[0]/7,a[1]+p[1]/7],[0,0]);const [bx,by]=toScreen(cam,c[0]+250,c[1]+400);
+  g.font='800 38px Mont';g.strokeText('BIG DIPPER',bx,by);g.fillStyle=C.cream;g.fillText('BIG DIPPER',bx,by);
+  g.font='italic 700 34px Lora';g.strokeText('Жетіқарақшы',bx,by+42);g.fillStyle='#ffd885';g.fillText('Жетіқарақшы',bx,by+42);
+  g.restore()}
+function drawEnd(g,t){if(t<34.8)return;const u=spring(t-34.8,9,6);g.save();g.translate(80,360+(1-clamp(u))*1400);g.rotate(0.012*(1-clamp(u)));
+  paper(g,endPanel,C.cream,{sb:24,sy:14,shc:'rgba(0,0,0,.45)'});
+  g.textAlign='center';g.fillStyle=C.ink;g.font='800 66px Mont';g.fillText('4 NEW WORDS',415,120);
+  ornament(g,415,170,.8,C.felt,1);
+  const rows=[['star','жұлдыз'],['horse','ат'],['robber','қарақшы'],['dawn','таң']];
+  rows.forEach((r,i)=>{const st=35.1+i*0.3;const p=eBack(win(t,st,st+0.3));if(p<=0)return;g.save();g.globalAlpha=clamp(p);g.translate(415,300+i*130);g.scale(p,p);
+    g.font='800 58px Mont';g.textAlign='right';g.fillStyle=C.ink;g.fillText(r[0],-62,0);g.textAlign='center';g.fillStyle=C.felt;g.fillText('—',-30,0);
+    g.font='700 50px Lora';g.textAlign='left';g.fillStyle='#7a3a20';g.fillText(r[1],4,0);g.restore()});
+  const cp=eOut(win(t,36.3,36.6));g.globalAlpha=cp;paper(g,jitter([[60,840],[770,840],[770,940],[60,940]],5005,2,9),C.felt,{sb:10});
+  g.fillStyle=C.cream;g.font='800 46px Mont';g.textAlign='center';g.fillText('Save it & test yourself!',415,908);
+  g.globalAlpha=clamp((t-35.0)*3);g.fillStyle='#6b5a4a';g.font='italic 600 34px Lora';g.fillText('English through Kazakh Legends',415,1030);g.fillText('Аңыздар арқылы ағылшын тілі',415,1078);
+  g.restore()}
+function drawUI(g,t){g.setTransform(1,0,0,1,0,0);drawLabels(g,t,camAt(t));drawHook(g,t);for(const c of CAPS)drawCaption(g,c,t);for(const c of CARDS)drawCard(g,c,t);drawEnd(g,t)}
+function finish(g,t){g.setTransform(1,0,0,1,0,0);
+  g.globalCompositeOperation='overlay';g.globalAlpha=0.16;const ox=(step12(t)*977%200)|0,oy=(step12(t)*631%200)|0;g.drawImage(grain,-ox,-oy,W+400,H+400);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+  const vg=g.createRadialGradient(W/2,H*0.47,H*0.32,W/2,H/2,H*0.78);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(6,4,24,0.42)');g.fillStyle=vg;g.fillRect(0,0,W,H)}
+
+// ===================== render =====================
+function camSpeed(t){const a=camAt(t),b=camAt(t+1/FPS);const dz=Math.abs(Math.log(b.z/a.z))*900;const spin=skyOmega(t)/FPS*1400*a.z;return Math.max(Math.hypot((b.x-a.x)*a.z,(b.y-a.y)*a.z)+dz,spin)}
+function nearSwap(t){return Math.abs(t-SWAP)<0.05}
+window.renderAt=function(t){const sp=camSpeed(t);let n=sp>45?6:sp>18?4:1;if(nearSwap(t))n=1;
+  if(n===1){drawWorld(ctx,t)}else{const sh=0.55/FPS;ctx.setTransform(1,0,0,1,0,0);
+    for(let i=0;i<n;i++){const ts=t-sh/2+sh*i/(n-1);drawWorld(bctx,ts);ctx.globalAlpha=1/(i+1);ctx.drawImage(buf,0,0);}ctx.globalAlpha=1}
+  finish(ctx,t);drawUI(ctx,t);return n};
+window.ready=document.fonts.load('700 40px Lora').then(()=>document.fonts.load('italic 600 40px Lora')).then(()=>document.fonts.load('italic 700 40px Lora')).then(()=>document.fonts.load('italic 500 40px Lora')).then(()=>document.fonts.load('800 40px Mont')).then(()=>document.fonts.load('900 40px Mont')).then(()=>document.fonts.ready).then(()=>{renderAt(0);return document.fonts.check('800 40px Mont')&&document.fonts.check('700 40px Lora')});
+if(location.hash==='#play'){let t0=performance.now();(function loop(){const t=((performance.now()-t0)/1000)%DUR;renderAt(t);requestAnimationFrame(loop)})()}
+</script></body></html>
