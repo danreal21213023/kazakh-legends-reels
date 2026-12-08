@@ -36,7 +36,7 @@ Focus: one common mistake or rule per video, especially ones Kazakh- and Russian
 | B2 | a vs an — it's the SOUND, not the letter | *a hour, an university* | posted 2026-11-27 | an hour, a university, an MBA |
 | B3 | "listen music" ✗ → "listen TO music" | *I listen music* | posted 2026-12-02 | listen to / hear / look at |
 | B4 | "I have 20 years" ✗ → "I am 20" | *I have 20 years* | posted 2026-12-04 | age uses be |
-| B5 | make vs do | *do a mistake* | planned | make a mistake / do homework |
+| B5 | make vs do | *do a mistake* | queued 2026-12-09 | make a mistake / do homework |
 | B6 | much vs many | *many money* | planned | countable vs uncountable |
 | B7 | "explain me" ✗ → "explain to me" | *Explain me this rule* | planned | explain sth to sb |
 | B8 | since vs for | *I live here since 3 years* | planned | for + period, since + point; Present Perfect |
