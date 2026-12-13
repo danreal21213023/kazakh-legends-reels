@@ -17,8 +17,8 @@ Rules for the night run:
 | A2 | Why is there no Year of the Camel? | Түйе мен тышқан / Жыл басына таласқан хайуанаттар | posted 2026-11-25 | — |
 | A3 | Korkyt Ata and the first kobyz — running from death | Қорқыт ата және қобыз | posted 2026-11-30 | Many versions; keep to the shared core (searching for immortality, the kobyz, death/snake). Mark variants. |
 | A4 | The Big Dipper and the North Star: seven thieves and two horses | Жетіқарақшы мен Темірқазық | posted 2026-12-07 | Verify the Kazakh star-lore version (Ақбоз ат, Көк боз ат tied to Темірқазық). |
-| A5 | Why the camel has no horns and no tail | Түйенің мүйізі мен құйрығы неге жоқ? | planned | Verify a Kazakh source for the "since then the camel has no tail and horns" tale. |
-| A6 | Zhumbaktas and Okzhetpes at Burabay | Жұмбақтас пен Оқжетпес | planned | Toponymic legend with several versions; tell the most common one and say "one version says". |
+| A5 | Why the camel has no horns and no tail | Түйенің мүйізі мен құйрығы неге жоқ? | skipped – no reliable Kazakh source (full texts found are labelled Mongolian/Tuvan; see reels/2026-12-14-okzhetpes/research.md) | Verify a Kazakh source for the "since then the camel has no tail and horns" tale. |
+| A6 | Zhumbaktas and Okzhetpes at Burabay | Жұмбақтас пен Оқжетпес | queued 2026-12-14 | Toponymic legend with several versions; tell the most common one and say "one version says". |
 | A7 | Why the mole is blind and lives underground | Көртышқан неге соқыр? | planned | Verify it is told in Kazakh folklore (not only Russian/other). |
 | A8 | The spots on the Moon | Айдағы дақтар туралы аңыз | planned | Verify Kazakh version (several Turkic variants exist). |
 | A9 | Aldar Kose and the "fur coat" made of flies | Алдар Көсе мен шыбын тон | planned | Folk tale (trickster); check plot from a published collection. |
