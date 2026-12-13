@@ -1,0 +1,378 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8">
+<style>
+@font-face{font-family:Lora;src:url(fonts/Lora-Variable.ttf);font-weight:400 700;font-style:normal}
+@font-face{font-family:Lora;src:url(fonts/Lora-Italic-Variable.ttf);font-weight:400 700;font-style:italic}
+@font-face{font-family:Mont;src:url(fonts/Montserrat.ttf);font-weight:100 900}
+html,body{margin:0;background:#111}
+canvas{display:block;width:540px;height:960px}
+</style></head><body>
+<canvas id="c"></canvas>
+<script>
+// Episode A6 — "Why can't an arrow reach this rock?" Оқжетпес пен Жұмбақтас
+// ===================== constants =====================
+const W=1080,H=1920,FPS=30,DUR=37.2;
+const cv=document.getElementById('c');cv.width=W;cv.height=H;
+const ctx=cv.getContext('2d');
+const fgC=document.createElement('canvas');fgC.width=W;fgC.height=H;const buf=document.createElement('canvas');buf.width=W;buf.height=H;const bctx=buf.getContext('2d');
+const C={night:'#1E2350',dusk:'#4B3A78',felt:'#B23A2E',saffron:'#F2A93B',camel:'#C8955A',
+  olive:'#8C8A4A',cream:'#F4E9D4',ink:'#22264F',skin:'#C99A6C',iron:'#5d6474',ironL:'#8a92a6',
+  rob:'#2c2350',robD:'#1d1738',robHat:'#3e3270',white:'#EFE7D8',whiteD:'#cfc3aa',blue:'#93A3C4',blueD:'#5f6c8e'};
+
+// ===================== utils =====================
+const clamp=(x,a=0,b=1)=>Math.max(a,Math.min(b,x));
+const lerp=(a,b,t)=>a+(b-a)*t;
+const ease=t=>{t=clamp(t);return t<.5?4*t*t*t:1-Math.pow(-2*t+2,3)/2};
+const eOut=t=>{t=clamp(t);return 1-Math.pow(1-t,3)};
+const eBack=t=>{t=clamp(t);const c1=1.70158,c3=c1+1;return 1+c3*Math.pow(t-1,3)+c1*Math.pow(t-1,2)};
+const spring=(t,f=9,d=6)=>{if(t<=0)return 0;return 1-Math.exp(-d*t)*Math.cos(f*t)};
+const win=(t,a,b)=>clamp((t-a)/(b-a));
+function rng(s){return function(){s|=0;s=s+0x6D2B79F5|0;let t=Math.imul(s^s>>>15,1|s);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const step12=t=>Math.floor(t*12)/12;
+function hexRGB(h){if(h.startsWith('rgb'))return h.match(/\d+/g).slice(0,3).map(Number);h=h.replace('#','');return[parseInt(h.slice(0,2),16),parseInt(h.slice(2,4),16),parseInt(h.slice(4,6),16)]}
+function mix(h1,h2,t){const a=hexRGB(h1),b=hexRGB(h2);return`rgb(${a.map((v,i)=>Math.round(lerp(v,b[i],t))).join(',')})`}
+
+// ===================== path → jittered paper polygon =====================
+function parsePath(d){const tk=d.match(/[MCLZ]|-?\d*\.?\d+/g);let i=0,pts=[],cx=0,cy=0,cmd;
+  const n=()=>parseFloat(tk[i++]);
+  while(i<tk.length){if(/[MCLZ]/.test(tk[i]))cmd=tk[i++];
+    if(cmd==='M'){cx=n();cy=n();pts.push([cx,cy]);cmd='L'}
+    else if(cmd==='L'){cx=n();cy=n();pts.push([cx,cy])}
+    else if(cmd==='C'){const x1=n(),y1=n(),x2=n(),y2=n(),x=n(),y=n();
+      for(let s=1;s<=14;s++){const u=s/14,v=1-u;pts.push([v*v*v*cx+3*v*v*u*x1+3*v*u*u*x2+u*u*u*x,v*v*v*cy+3*v*v*u*y1+3*v*u*u*y2+u*u*u*y])}cx=x;cy=y}
+    else if(cmd==='Z'){}}
+  return pts}
+function jitter(pts,seed,amp=1.8,stepLen=10){const r=rng(seed),out=[];
+  for(let k=0;k<pts.length;k++){const a=pts[k],b=pts[(k+1)%pts.length];const dx=b[0]-a[0],dy=b[1]-a[1];const L=Math.hypot(dx,dy);
+    const n=Math.max(1,Math.round(L/stepLen));const nx=-dy/(L||1),ny=dx/(L||1);
+    for(let s=0;s<n;s++){const u=s/n,o=(r()-.5)*2*amp;out.push([a[0]+dx*u+nx*o,a[1]+dy*u+ny*o])}}
+  return out}
+let SEED=11;
+function P(d,amp){return jitter(parsePath(d),SEED++,amp)}
+function polyCircle(cx,cy,r,seed,amp=1.6,n=48){const p=[];for(let i=0;i<n;i++){const a=i/n*Math.PI*2;p.push([cx+Math.cos(a)*r,cy+Math.sin(a)*r])}return jitter(p,seed,amp,8)}
+function polyRect(x,y,w,h,seed,amp=1.6){return jitter([[x,y],[x+w,y],[x+w,y+h],[x,y+h]],seed,amp,9)}
+function bbox(p){let a=1e9,b=1e9,c=-1e9,d=-1e9;for(const q of p){a=Math.min(a,q[0]);b=Math.min(b,q[1]);c=Math.max(c,q[0]);d=Math.max(d,q[1])}return[a,b,c,d]}
+function tracePoly(g,p){g.beginPath();g.moveTo(p[0][0],p[0][1]);for(let i=1;i<p.length;i++)g.lineTo(p[i][0],p[i][1]);g.closePath()}
+let SH=1;
+function paper(g,p,color,o={}){
+  g.save();tracePoly(g,p);
+  if(o.shadow!==false){g.shadowColor=o.shc||'rgba(6,5,22,0.45)';g.shadowBlur=(o.sb||10)*SH;g.shadowOffsetX=(o.sx||4)*SH;g.shadowOffsetY=(o.sy||7)*SH}
+  g.fillStyle=color;g.fill();g.restore();
+  if(o.light!==false){const bb=p._bb||(p._bb=bbox(p));g.save();tracePoly(g,p);g.clip();
+    const gr=g.createLinearGradient(0,bb[1],0,bb[3]);gr.addColorStop(0,'rgba(255,250,235,0.18)');gr.addColorStop(.55,'rgba(255,255,255,0)');gr.addColorStop(1,'rgba(20,10,40,0.18)');
+    g.fillStyle=gr;g.fillRect(bb[0],bb[1],bb[2]-bb[0],bb[3]-bb[1]);g.restore()}
+  g.save();tracePoly(g,p);g.strokeStyle='rgba(255,248,230,0.24)';g.lineWidth=1.6;g.stroke();g.restore()}
+
+// ===================== world layout =====================
+// Rock Оқжетпес: x=0, base y=0, top ≈ -1710. Lake surface y=20 (water below). Left shore = land (camp, archers).
+const WATER=20, TOPY=-1710, STONE={x:720,y:WATER};
+const PAL={rock:'#6f6a86',rockD:'#4f4a68',rockL:'#8c86a2',pine:'#2f4a3a',pineD:'#22362c',land:'#5a6a3a',
+  warrior:['#8a3a2e','#5b6e3e','#3e4a7a','#7a5a3a','#6a3a5a'],dress:'#4B3A78',hair:'#1f1620',iron:'#4a4f5e',wood:'#8a6038'};
+// boulder pile: [cx,cy,rx,ry]
+const BOULD=[];{const r=rng(311);
+  for(let cy=-70;cy>=-1560;cy-=165){const f=(-cy)/1650;const w=lerp(560,170,Math.pow(f,0.8));const n=Math.max(1,Math.round(w/190));
+    for(let i=0;i<n;i++){const u=n===1?0:(i/(n-1)-.5);const rx=w/n*1.25*(.9+r()*.2);const cx=u*(w*2-rx*1.6)+(r()-.5)*30+Math.sin(cy*0.01)*25;const ry=clamp(rx*0.62,80,150)*(.9+r()*.2);
+      BOULD.push({cx,cy:cy+(r()-.5)*24,rx,ry,c:r()})}}
+  BOULD.push({cx:20,cy:-1640,rx:150,ry:78,c:.6});
+  BOULD.forEach((b,i)=>{b.p=jitter(ellPts(b.cx,b.cy,b.rx,b.ry,40),900+i,2.4,12)})}
+const rockCore=jitter([[-600,40],[-560,-300],[-470,-640],[-380,-980],[-300,-1260],[-200,-1520],[-140,-1660],[150,-1680],[220,-1520],[320,-1240],[400,-960],[490,-620],[560,-300],[610,40]],1501,4,14);
+function ellPts(cx,cy,rx,ry,n){const p=[];for(let i=0;i<n;i++){const a=i/n*Math.PI*2;const k=1+0.08*Math.sin(a*3+cx);p.push([cx+Math.cos(a)*rx*k,cy+Math.sin(a)*ry*(a>0&&a<Math.PI?0.92:1)*k])}return p}
+// pines
+function pinePoly(seed,h){const r=rng(seed),p=[[0,-h]];const tiers=5;for(let i=1;i<=tiers;i++){const y=-h+h*i/tiers*0.9;const w=h*0.12+h*0.07*i;p.push([w,y]);p.push([w*0.45,y-h*0.03])}
+  p.push([h*0.05,0]);p.push([-h*0.05,0]);for(let i=tiers;i>=1;i--){const y=-h+h*i/tiers*0.9;const w=h*0.12+h*0.07*i;p.push([-w*0.45,y-h*0.03]);p.push([-w,y])}return jitter(p,seed,1.6,10)}
+const PINES=[];{const r=rng(77);for(let i=0;i<26;i++){const x=-3200+i*110+r()*60;if(x>-430)continue;PINES.push({x,h:260+r()*260,p:null,s:i,c:r()})}
+  for(let i=0;i<6;i++)PINES.push({x:-380+i*70+r()*30,h:180+r()*120,s:40+i,c:r(),back:true});
+  PINES.forEach(q=>q.p=pinePoly(500+q.s,q.h))}
+const farHills=jitter([[-5000,600],[-5000,-40],[-3600,-190],[-2600,-80],[-1800,-260],[-900,-120],[200,-200],[1200,-90],[2100,-280],[3200,-110],[4300,-230],[5000,-60],[5000,600]].map(([x,y])=>[x,y]),61,3,14);
+const landPoly=jitter([[-5200,-6],[-1500,-10],[-600,-4],[-300,12],[-280,60],[-5200,60]],62,2,12);
+const reeds=[];{const r=rng(88);for(let i=0;i<30;i++)reeds.push({x:-2600+i*190+r()*90,h:150+r()*130,p:tuftPoly2(1200+i)})}
+function tuftPoly2(seed){const r=rng(seed),p=[[-22,0]];for(let i=0;i<6;i++){const x=-18+i*7;p.push([x-4+r()*8,-(.55+r()*.5)]);p.push([x+3,-.05])}p.push([22,0]);return p}
+const clouds=[];{const r=rng(91);for(let i=0;i<7;i++){const w=300+r()*380;clouds.push({x:-2200+i*720+r()*200,y:-2500+r()*900,w,p:jitter([[-w/2,0],[-w*.35,-60],[-w*.1,-95],[w*.15,-80],[w*.38,-50],[w/2,0]],1300+i,3,14)})}}
+const yurtDome=P(`M -90 0 L -90 -60 C -80 -110 -40 -130 0 -132 C 40 -130 80 -110 90 -60 L 90 0 Z`,1.3);
+const yurtDoor=polyRect(-20,-62,40,62,606,1);const yurtBand=polyRect(-90,-62,180,10,607,.8);
+// characters (origin at feet)
+const wTunic=P(`M -46 -210 C -20 -218 20 -218 46 -210 C 58 -160 64 -120 66 -80 C 30 -72 -30 -72 -66 -80 C -64 -120 -58 -160 -46 -210 Z`,1.3);
+const wCap=P(`M -34 -262 C -30 -290 -12 -318 0 -330 C 12 -318 30 -290 34 -262 C 12 -256 -12 -256 -34 -262 Z`,1.1);
+const wHead=polyCircle(0,-240,30,7301,1.1,28);
+const leg=polyRect(-11,-85,22,85,7302,1);
+const gDress=P(`M -34 -196 C -14 -204 14 -204 34 -196 C 52 -130 66 -60 76 0 C 30 6 -30 6 -76 0 C -66 -60 -52 -130 -34 -196 Z`,1.3);
+const gHem=P(`M -74 -16 C -30 -10 30 -10 74 -16 L 76 0 C 30 6 -30 6 -76 0 Z`,1);
+const gHead=polyCircle(0,-224,28,7303,1,28);
+const gHat=P(`M -26 -246 C -22 -268 22 -268 26 -246 C 10 -242 -10 -242 -26 -246 Z`,1);
+const stonePoly=jitter(parsePath(`M -250 0 C -262 -60 -250 -120 -214 -168 C -190 -214 -150 -262 -96 -282 C -50 -300 0 -296 34 -268 C 70 -236 96 -226 140 -214 C 196 -196 238 -150 252 -90 C 258 -50 256 -20 250 0 Z`),1401,2.4,10);
+const sheets=[jitter([[0,0],[1280,0],[1280,1920],[0,1920]],3501,6,18)];
+const strips={};const cardPoly=jitter([[0,0],[650,0],[650,250],[0,250]],2001,2.2,10);
+const endPanel=jitter([[0,0],[830,0],[830,1150],[0,1150]],2002,2.6,12);
+const grain=document.createElement('canvas');grain.width=540;grain.height=960;{const g=grain.getContext('2d');const id=g.createImageData(540,960);const r=rng(5);
+  for(let i=0;i<id.data.length;i+=4){const v=110+r()*60|0;id.data[i]=id.data[i+1]=id.data[i+2]=v;id.data[i+3]=255}g.putImageData(id,0,0)}
+
+// ===================== light (dusk → sunset → night → dawn) =====================
+const SKYK=[[0,'#3a2f6e','#f0a070',0],[13,'#3e3272','#f19a66',0.05],[18,'#4B3A78','#e0603e',0.15],[24.5,'#3a2c66','#b8443a',0.35],[26.6,'#141a40','#3a3170',0.9],[28.5,'#141a40','#3a3170',1],[29.4,'#6fa4d4','#f6c47a',0],[37.2,'#7aaedc','#f8cc84',0]];
+function sky(t){let i=0;while(i<SKYK.length-2&&SKYK[i+1][0]<=t)i++;const a=SKYK[i],b=SKYK[i+1];const u=ease(clamp((t-a[0])/(b[0]-a[0])));return{top:mix(a[1],b[1],u),bot:mix(a[2],b[2],u),night:lerp(a[3],b[3],u),dawn:t>=28.5?ease(win(t,28.5,29.4)):0}}
+function shade(col,t){const s=sky(t);const nightCol='#1a1d40',dawnCol='#ffe2b0';let c=mix(col,nightCol,s.night*0.55);if(s.dawn>0)c=mix(c,dawnCol,0.12*s.dawn);return c}
+
+// ===================== story functions =====================
+// arrows: hook arrow (k=-1) + three volleys
+const ARR=[{t0:0.3,sx:-300,sy:300,ax:-90,ay:-1020,T:1.15},{t0:18.65,sx:-560,sy:-190,ax:-120,ay:-1330,T:1.05},{t0:19.85,sx:-430,sy:-200,ax:-60,ay:-1440,T:1.2},{t0:21.05,sx:-690,sy:-190,ax:-90,ay:-1490,T:1.1},
+  {t0:21.45,sx:-500,sy:-190,ax:-150,ay:-1300,T:1.0},{t0:21.7,sx:-620,sy:-190,ax:-30,ay:-1380,T:1.1}];
+function arrowState(k,t){const a=ARR[k];const u=(t-a.t0)/a.T;if(u<0)return null;
+  if(u<=1){const e=1-(1-u)*(1-u);const x=lerp(a.sx,a.ax,u),y=lerp(a.sy,a.ay,e);const vx=(a.ax-a.sx),vy=(a.ay-a.sy)*2*(1-u)+1e-3;return{x,y,ang:Math.atan2(vy,vx),stall:0,u}}
+  const f=u-1;const x=a.ax+f*90;const y=a.ay+f*f*a.T*a.T*2600;const ang=Math.atan2(-1,0.4)+f*7.5;if(y>(k===0?900:-6))return{x,y:k===0?900:-6,ang:0.12,landed:true};return{x,y,ang,stall:1,u}}
+function girlTop(t){return t>=13.2&&t<27.45}
+// leap: scarf detaches at 27.15 and drifts to the water
+function scarfFree(t){return t>=27.15}
+function scarfFall(t){const u=clamp((t-27.15)/1.35);const x=lerp(80,STONE.x,ease(u))+Math.sin(u*9)*60*(1-u);const y=lerp(-1770,WATER-8,u*u*.35+u*.65);return{x,y,u}}
+function stoneRise(t){return eBack(win(t,28.62,29.5))}
+
+// ===================== camera =====================
+const K=[ // t, x, y, zoom, rot
+ [0.0,0,-1060,0.8,0.02],[2.75,-10,-1000,0.74,-0.012],[3.45,40,-1610,1.15,0.0],[5.4,150,-560,0.82,0.012],[7.9,300,-170,0.74,-0.01],
+ [9.3,-1030,-250,1.0,0.0],[12.9,-990,-230,1.36,0.015],[14.1,20,-1640,1.2,-0.01],[17.7,50,-1700,1.5,0.012],
+ [18.6,-470,-300,1.02,0.0],[19.85,-420,-330,0.98,-0.01],[21.0,-170,-1300,1.05,0.02],[22.3,-20,-930,0.6,0.0],[23.9,0,-960,0.62,-0.01],
+ [24.7,0,-1080,0.7,0.0],[26.3,0,-1120,0.74,0.012],[26.95,40,-1650,1.2,0.0],[27.9,330,-900,0.88,0.0],[28.65,640,-170,1.0,0.0],[30.45,700,-130,1.25,0.0],
+ [31.1,560,-70,1.45,-0.03],[32.6,600,-80,1.5,-0.012],[33.15,880,-80,1.45,0.03],[34.7,850,-90,1.4,0.02],[35.6,600,-520,0.82,0.0],[37.2,600,-540,0.84,0.0]];
+function camAt(t){if(t<=K[0][0])return{x:K[0][1],y:K[0][2],z:K[0][3],r:K[0][4]};const n=K.length;if(t>=K[n-1][0]){const k=K[n-1];return{x:k[1],y:k[2],z:k[3],r:k[4]}}
+  let i=0;while(K[i+1][0]<=t)i++;const k0=K[i],k1=K[i+1],h=k1[0]-k0[0],s=(t-k0[0])/h;
+  const val=(j,f=v=>v)=>{const p0=f(k0[j]),p1=f(k1[j]);const tan=(a)=>{if(a<=0||a>=n-1)return 0;const d0=(f(K[a][j])-f(K[a-1][j]))/(K[a][0]-K[a-1][0]),d1=(f(K[a+1][j])-f(K[a][j]))/(K[a+1][0]-K[a][0]);if(d0*d1<=0)return 0;const m=(f(K[a+1][j])-f(K[a-1][j]))/(K[a+1][0]-K[a-1][0]);const lim=3*Math.min(Math.abs(d0),Math.abs(d1));return Math.sign(m)*Math.min(Math.abs(m),lim)};
+    const m0=tan(i)*h,m1=tan(i+1)*h;const s2=s*s,s3=s2*s;return(2*s3-3*s2+1)*p0+(s3-2*s2+s)*m0+(-2*s3+3*s2)*p1+(s3-s2)*m1};
+  return{x:val(1),y:val(2),z:Math.exp(val(3,Math.log)),r:val(4)}}
+function setLayer(g,cam,p){const z=1+(cam.z-1)*p;g.setTransform(1,0,0,1,0,0);g.translate(W/2,H/2);g.rotate(cam.r*p);g.scale(z,z);g.translate(-cam.x*p,-cam.y*p);SH=Math.min(2.2,z*(.6+.4*p))}
+function toScreen(cam,x,y){const cs=Math.cos(cam.r),sn=Math.sin(cam.r);const dx=(x-cam.x)*cam.z,dy=(y-cam.y)*cam.z;return[W/2+dx*cs-dy*sn,H/2+dx*sn+dy*cs]}
+
+function setLayer(g,cam,p){const z=1+(cam.z-1)*p;g.setTransform(1,0,0,1,0,0);g.translate(W/2,H/2);g.rotate(cam.r*p);g.scale(z,z);g.translate(-cam.x*p,-cam.y*p);SH=Math.min(2.2,z*(.6+.4*p))}
+function toScreen(cam,x,y){const cs=Math.cos(cam.r),sn=Math.sin(cam.r);const dx=(x-cam.x)*cam.z,dy=(y-cam.y)*cam.z;return[W/2+dx*cs-dy*sn,H/2+dx*sn+dy*cs]}
+
+// ===================== drawing helpers =====================
+function drawArrow(g,x,y,ang,alpha=1,streak=0,sc=1.6){g.save();g.translate(x,y);g.rotate(ang);g.scale(sc,sc);g.globalAlpha*=alpha;
+  if(streak>0){const gr=g.createLinearGradient(-90-streak,0,-90,0);gr.addColorStop(0,'rgba(255,240,210,0)');gr.addColorStop(1,'rgba(255,240,210,0.55)');g.fillStyle=gr;g.fillRect(-90-streak,-5,streak,10)}
+  g.shadowColor='rgba(6,5,22,.45)';g.shadowBlur=6*SH;g.shadowOffsetY=4*SH;
+  g.strokeStyle='#d9b77e';g.lineWidth=7;g.lineCap='round';g.beginPath();g.moveTo(-90,0);g.lineTo(70,0);g.stroke();g.shadowColor='transparent';
+  g.fillStyle='#4a4f5e';g.beginPath();g.moveTo(96,0);g.lineTo(66,-13);g.lineTo(72,0);g.lineTo(66,13);g.closePath();g.fill();
+  g.fillStyle='#B23A2E';for(const s of[-1,1]){g.beginPath();g.moveTo(-58,0);g.lineTo(-96,s*20);g.lineTo(-110,s*20);g.lineTo(-82,0);g.closePath();g.fill()}
+  g.restore()}
+function drawScarf(g,x,y,t,len=150,alpha=1,ang=0,wild=1){g.save();g.translate(x,y);g.rotate(ang);g.globalAlpha*=alpha;const ts=step12(t);
+  const n=14,top=[],bot=[];for(let i=0;i<=n;i++){const u=i/n;const w=Math.sin(u*5-ts*9)*22*u*wild+Math.sin(u*11-ts*13)*6*u*wild;const hw=lerp(16,26,u);top.push([u*len,w-hw]);bot.push([u*len,w+hw])}
+  const poly=top.concat(bot.reverse());SH=Math.max(SH,0.8);paper(g,poly,'#f7f1e4',{sb:8,sy:5});
+  g.strokeStyle='rgba(178,58,46,.75)';g.lineWidth=4;g.beginPath();bot.slice().reverse().forEach((p,i)=>{if(i<n-3)return;});g.beginPath();g.moveTo(len-6,top[n][1]+3);g.lineTo(len-6,(top[n][1]+top[0][1]*0)+44);g.stroke();
+  // fringe
+  g.strokeStyle='rgba(240,230,210,.9)';g.lineWidth=2.5;for(let k=0;k<5;k++){const yy=top[n][1]+6+k*9;g.beginPath();g.moveTo(len,yy);g.lineTo(len+16,yy+Math.sin(ts*12+k)*4);g.stroke()}
+  g.restore()}
+function drawWarrior(g,x,y,face,col,t,seed,o={}){const ts=step12(t);g.save();g.translate(x,y);g.scale(face*(o.s||1),(o.s||1));
+  const bob=o.walk?Math.abs(Math.sin(ts*8+seed))*-8:Math.sin(ts*2+seed)*2;const step=o.walk?Math.sin(ts*8+seed)*0.25:0;
+  for(const [lx,a] of[[-18,step],[18,-step]]){g.save();g.translate(lx,-85);g.rotate(a);g.translate(0,85);paper(g,leg,shade('#2a2238',t),{sy:3,light:false});g.restore()}
+  g.translate(0,bob);paper(g,wTunic,shade(col,t),{sb:10});
+  paper(g,polyRect(-60,-112,120,14,seed*13+5,1),shade('#F2A93B',t),{shadow:false,light:false});
+  paper(g,wHead,shade('#C99A6C',t),{sb:5});paper(g,wCap,shade(PAL.iron,t),{sb:5});
+  paper(g,polyRect(-36,-266,72,10,seed*7+3,1),shade('#B23A2E',t),{shadow:false,light:false});
+  g.fillStyle='#1b1410';g.beginPath();g.arc(14,-244,4,0,7);g.fill();
+  // bow
+  const dr=o.draw||0;g.save();g.translate(48,-170);g.rotate(o.aim||0);
+  g.strokeStyle=shade(PAL.wood,t);g.lineWidth=8;g.lineCap='round';g.beginPath();g.arc(-30,0,70,-1.05,1.05);g.stroke();
+  g.strokeStyle='rgba(240,230,210,.8)';g.lineWidth=2;const sx=-30+70*Math.cos(1.05),sy=70*Math.sin(1.05);g.beginPath();g.moveTo(sx,-sy);g.lineTo(sx-dr*60,0);g.lineTo(sx,sy);g.stroke();
+  if(o.nock){drawArrow(g,sx-dr*60+80,0,0,1,0,1)}
+  g.restore();
+  // arm
+  g.strokeStyle=shade('#3a2a30',t);g.lineWidth=16;g.lineCap='round';g.beginPath();g.moveTo(24,-196);g.lineTo(46,-172);g.stroke();
+  g.restore()}
+function drawGirl(g,x,y,face,t,o={}){const ts=step12(t);g.save();g.translate(x,y);g.scale(face*(o.s||1),(o.s||1));if(o.alpha!=null)g.globalAlpha*=o.alpha;
+  const sway=Math.sin(ts*6)*0.08;
+  // hair flowing behind (wind)
+  const hair=[];for(let i=0;i<=10;i++){const u=i/10;hair.push([-14-u*(26+50*(o.wind||0))+Math.sin(u*4-ts*8)*10*(o.wind||0.3),-236+u*150])}
+  const hp=[[-10,-250],[18,-246]].concat(hair.slice().reverse().map(([a,b],i)=>[a-6+i*0.5,b]),hair.map(([a,b])=>[a-22,b+4]));
+  g.save();g.rotate(sway*0.3);tracePoly(g,hp);g.fillStyle=shade(PAL.hair,t);g.fill();g.restore();
+  paper(g,gDress,shade(PAL.dress,t),{sb:10});paper(g,gHem,shade('#F2A93B',t),{shadow:false,light:false});
+  paper(g,gHead,shade('#D2A57A',t),{sb:5});paper(g,gHat,shade('#B23A2E',t),{shadow:false});
+  g.fillStyle='#1b1410';g.beginPath();g.arc(12,-228,3.5,0,7);g.fill();
+  g.strokeStyle=shade('#D2A57A',t);g.lineWidth=12;g.lineCap='round';const arm=o.arm||0;g.beginPath();g.moveTo(16,-180);g.quadraticCurveTo(40,-150+arm*-40,44+arm*20,-120+arm*-90);g.stroke();
+  g.restore()}
+function drawStone(g,t,cam){const r=stoneRise(t);if(r<=0)return;g.save();g.beginPath();g.rect(STONE.x-600,STONE.y-900,1200,900+6);g.clip();g.translate(STONE.x,STONE.y+(1-r)*330);
+  paper(g,stonePoly,shade('#857e98',t),{sb:14});
+  // granite cracks
+  g.strokeStyle='rgba(40,34,60,.35)';g.lineWidth=3;g.beginPath();g.moveTo(-120,-60);g.lineTo(-60,-120);g.moveTo(40,-40);g.lineTo(110,-140);g.moveTo(-200,-30);g.lineTo(-160,-110);g.stroke();
+  g.restore();
+  if(r>0.3){g.save();g.beginPath();g.rect(STONE.x-600,WATER,1200,800);g.clip();g.translate(STONE.x,WATER*2-STONE.y+(1-r)*-330);g.scale(1,-0.5);g.translate(0,-STONE.y);g.globalAlpha=0.25*r;tracePoly(g,stonePoly);g.fillStyle='#2a2850';g.fill();g.restore()}
+  // splash rings
+  if(t>28.45&&t<30.5){const u=win(t,28.45,30.5);g.save();g.translate(STONE.x,WATER+6);for(let k=0;k<3;k++){const v=clamp(u*1.4-k*0.18);if(v<=0)continue;g.strokeStyle=`rgba(255,250,235,${0.7*(1-v)})`;g.lineWidth=5;g.beginPath();g.ellipse(0,0,60+v*420,10+v*40,0,0,7);g.stroke()}
+    // spray
+    const rr=rng(31);for(let k=0;k<18;k++){const a=-Math.PI/2+(rr()-.5)*1.6;const sp=200+rr()*400;const v=clamp((t-28.6)/0.9);if(v<=0||v>=1)continue;g.fillStyle=`rgba(240,248,255,${0.8*(1-v)})`;g.beginPath();g.arc(Math.cos(a)*sp*v,Math.sin(a)*sp*v+v*v*500,8+rr()*8,0,7);g.fill()}
+    g.restore()}}
+// the riddle: two drawn profiles on the stone
+function drawProfiles(g,t){const a1=eOut(win(t,31.15,31.9))*(1-eOut(win(t,32.65,32.95)));const a2=eOut(win(t,33.15,33.9))*(1-eOut(win(t,35.0,35.4)));
+  g.save();g.translate(STONE.x,STONE.y);g.lineCap='round';g.lineJoin='round';
+  if(a1>0){// young girl, facing left, hair streaming right
+    g.globalAlpha=a1;g.strokeStyle='#fff3d8';g.lineWidth=11;g.setLineDash([]);g.shadowColor='rgba(20,16,50,.55)';g.shadowBlur=8;
+    const pr=eOut(win(t,31.15,32.0));g.beginPath();const pts=[[-96,-282],[-150,-250],[-176,-214],[-200,-196],[-186,-180],[-196,-162],[-184,-150],[-190,-132],[-170,-112],[-150,-100]];
+    const n=Math.max(2,Math.round(pts.length*pr));g.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<n;i++)g.lineTo(pts[i][0],pts[i][1]);g.stroke();
+    g.fillStyle='#fff3d8';g.beginPath();g.ellipse(-150,-214,9,5,0,0,7);g.fill();
+    g.lineWidth=6;for(let k=0;k<4;k++){const yy=-270+k*26;const ph=step12(t)*8+k;g.beginPath();g.moveTo(-90+k*10,yy);g.bezierCurveTo(-20,yy-30+Math.sin(ph)*8,60,yy+24,150+k*12,yy-10+Math.sin(ph+1)*10);g.globalAlpha=a1*clamp(pr*1.5-k*0.15);g.stroke()}
+  }
+  if(a2>0){// old woman, facing right: headscarf, hooked nose, sunken mouth, hunched back
+    g.globalAlpha=a2;g.strokeStyle='#fff3d8';g.lineWidth=12;g.shadowColor='rgba(20,16,50,.55)';g.shadowBlur=8;const pr=eOut(win(t,33.15,34.0));
+    const line=(pts,p)=>{const n=Math.max(2,Math.round(pts.length*p));g.beginPath();g.moveTo(pts[0][0],pts[0][1]);for(let i=1;i<n;i++)g.lineTo(pts[i][0],pts[i][1]);g.stroke()};
+    line([[-60,-262],[-40,-276],[40,-286],[110,-258],[156,-214]],pr); // headscarf over the head and hunched back
+    line([[156,-214],[166,-196],[208,-168],[196,-156],[184,-150],[194,-140],[178,-132],[190,-112],[168,-98],[140,-92]],clamp(pr*1.3-0.2)); // brow, nose, mouth, chin
+    line([[156,-214],[120,-150],[140,-92],[110,-66]],clamp(pr*1.3-0.3)); // scarf edge + knot
+    g.lineWidth=5;g.globalAlpha=a2*clamp(pr*2-1);g.beginPath();g.moveTo(150,-182);g.quadraticCurveTo(160,-176,170,-184);g.stroke();
+    g.beginPath();g.moveTo(150,-158);g.lineTo(166,-150);g.moveTo(146,-140);g.lineTo(160,-128);g.stroke();
+  }
+  g.restore()}
+
+// ===================== world =====================
+function drawWorld(g,t){const cam=camAt(t);const s=sky(t);
+  g.setTransform(1,0,0,1,0,0);const gr=g.createLinearGradient(0,0,0,H);gr.addColorStop(0,s.top);gr.addColorStop(1,s.bot);g.fillStyle=gr;g.fillRect(0,0,W,H);
+  // stars at night
+  if(s.night>0.3){const a=(s.night-0.3)/0.7;const r=rng(4);g.fillStyle=`rgba(255,245,220,${0.8*a})`;for(let i=0;i<120;i++){const x=r()*W,y=r()*H*0.75;const tw=.5+.5*Math.sin(step12(t)*3+i);g.globalAlpha=tw;g.beginPath();g.arc(x,y,1.5+r()*2,0,7);g.fill()}g.globalAlpha=1}
+  // sun: low sunset sun on the right, then dawn sun
+  {const sunUp=s.dawn;const set=1-clamp((t-18)/7);const sy=t<26?lerp(-420,-120,clamp((t-0)/26)):lerp(60,-520,eOut(win(t,28.6,33)));const show=t<26?set*0.9+0.1*(t<26):sunUp;
+    if(show>0.02){setLayer(g,cam,0.35);g.save();g.translate(1900,sy);g.globalAlpha=show;const rg=g.createRadialGradient(0,0,20,0,0,520);rg.addColorStop(0,'rgba(255,214,140,.85)');rg.addColorStop(1,'rgba(255,170,90,0)');g.fillStyle=rg;g.beginPath();g.arc(0,0,520,0,7);g.fill();
+      paper(g,polyCircle(0,0,120,3002,2.2),'#f6b34a',{shadow:false});paper(g,polyCircle(0,0,88,3003,1.6),'#ffd885',{shadow:false,light:false});g.restore()}}
+  // clouds (far)
+  setLayer(g,cam,0.3);for(const c of clouds){g.save();g.translate(c.x+t*14,c.y*0.35-120);paper(g,c.p,mix(shade('#f4e9d4',t),s.top,0.45),{shadow:false});g.restore()}
+  // far hills
+  setLayer(g,cam,0.55);g.save();g.translate(0,-30);paper(g,farHills,shade(mix('#4a4a7a','#5f6a9a',s.dawn),t),{sb:12});g.restore();
+  setLayer(g,cam,1);
+  // water
+  {const wg=g.createLinearGradient(0,WATER,0,WATER+900);wg.addColorStop(0,shade(mix('#5d6aa0','#6f9cc8',s.dawn),t));wg.addColorStop(1,shade(mix('#2b3266','#2f5486',s.dawn),t));g.fillStyle=wg;g.fillRect(-6000,WATER,12000,3000)}
+  // rock reflection
+  g.save();g.beginPath();g.rect(-6000,WATER,12000,3000);g.clip();g.translate(0,WATER*2);g.scale(1,-0.55);g.globalAlpha=0.22;tracePoly(g,rockCore);g.fillStyle='#2a2850';g.fill();g.restore();
+  // ripples
+  g.save();g.strokeStyle='rgba(255,250,235,.22)';g.lineWidth=3;const ts=step12(t);for(let k=0;k<26;k++){const y=WATER+30+k*k*2.2;const x0=-1600+((k*397+ts*40*(k%3+1))%3200);g.beginPath();g.moveTo(x0,y);g.lineTo(x0+120+k*6,y);g.stroke()}g.restore();
+  // land (left shore) + pines
+  paper(g,landPoly,shade(mix('#4a5a32','#7a8a44',s.dawn),t),{sb:10,sy:-3});
+  for(const q of PINES){if(!q.back)continue;g.save();g.translate(q.x,4);const sw=Math.sin(step12(t)*2+q.s)*0.01;g.rotate(sw);paper(g,q.p,shade(q.c>.5?PAL.pine:PAL.pineD,t),{sb:8});g.restore()}
+  // the rock
+  paper(g,rockCore,shade('#3f3a58',t),{sb:20,sy:10});
+  for(const b of BOULD){const c=b.c<.33?PAL.rockD:b.c<.66?PAL.rock:PAL.rockL;paper(g,b.p,shade(c,t),{sb:16,sy:9});}
+  // small post on the top + scarf
+  if(t>=13.2){g.save();g.translate(80,-1700);paper(g,polyRect(-6,-110,12,112,8801,1),shade(PAL.wood,t),{sb:6});g.restore();
+    const tie=eOut(win(t,14.0,14.6));if(!scarfFree(t)&&tie>0){drawScarf(g,82,-1790,t,150*tie,1,-0.15,1)}}
+  for(const q of PINES){if(q.back)continue;g.save();g.translate(q.x,4);const sw=Math.sin(step12(t)*2+q.s)*0.012;g.rotate(sw);paper(g,q.p,shade(q.c>.5?PAL.pine:PAL.pineD,t),{sb:8});g.restore()}
+  // camp
+  if(t<13.4||t>35){g.save();g.translate(-1380,0);g.scale(1.6,1.6);paper(g,yurtDome,shade('#efe4cf',t),{sb:8});paper(g,yurtBand,shade(C.felt,t),{shadow:false,light:false});paper(g,yurtDoor,shade(C.felt,t),{shadow:false});g.restore();
+    g.save();g.translate(-640,0);g.scale(1.25,1.25);paper(g,yurtDome,shade('#e3d6bd',t),{sb:8});paper(g,yurtBand,shade(C.felt,t),{shadow:false,light:false});paper(g,yurtDoor,shade(C.felt,t),{shadow:false});g.restore();
+    // banner
+    g.save();g.translate(-1180,0);g.strokeStyle=shade(PAL.wood,t);g.lineWidth=8;g.beginPath();g.moveTo(0,0);g.lineTo(0,-420);g.stroke();drawScarf(g,0,-400,t,120,1,0.05,0.8);g.restore()}
+  if(t>=8.4&&t<13.4){const near=eOut(win(t,10.9,12.6));
+    const W5=[[-1290,1,0],[-1180,1,1],[-840,-1,2],[-740,-1,3]];
+    W5.forEach(([x,f,i])=>{const xx=x+f*near*70;drawWarrior(g,xx,0,f,PAL.warrior[i],t,i+1,{walk:t>10.9&&t<12.6,s:1})});
+    const turn=t>11.4?-1:1;drawGirl(g,-1005,0,turn,t,{wind:0.4,s:1.05,arm:t>11.4?0.3:0})}
+  // girl on the top
+  if(girlTop(t)){let gx=-40,gy=TOPY+8;let arm=t<14.6?ease(win(t,13.5,14.2)):0.15;let face=1;
+    if(t>=26.9){const j=win(t,27.2,27.45);gx=lerp(-40,60,ease(win(t,26.95,27.2)))+j*160;gy=TOPY+8-Math.sin(j*Math.PI)*60+j*j*120;arm=1}
+    drawGirl(g,gx,gy,face,t,{wind:0.7,s:0.95,arm,alpha:1-win(t,27.3,27.45)})}
+  // archers at the base
+  if(t>=18.0&&t<26.4){const A=[[-560,0],[-430,1],[-690,2],[-500,3],[-620,4]];A.forEach(([x,i],j)=>{const ak=ARR[Math.min(j+1,5)];const pull=clamp(1-Math.abs((t-(ak.t0-0.35))/0.35));const aim=-1.05;
+      drawWarrior(g,x+(j>2?-40:0),0,1,PAL.warrior[i],t,i+3,{draw:pull,aim,nock:t<ak.t0&&t>ak.t0-0.7,s:j>2?0.9:1})})}
+  // arrows
+  for(let k=0;k<ARR.length;k++){if(k===0&&t>3.1)continue;if(k>0&&(t<18||t>26.4))continue;const st=arrowState(k,t);if(!st)continue;
+    const sp=st.stall?0:(1-st.u)*1;drawArrow(g,st.x,st.y,st.ang,1,sp*240)}
+  // falling scarf
+  if(scarfFree(t)&&t<29.4){const f=scarfFall(t);drawScarf(g,f.x,f.y,t,150,1-win(t,28.6,29.2),0.4+Math.sin(f.u*8)*0.4,1.6)}
+  drawStone(g,t,cam);drawProfiles(g,t);
+  // foreground reeds (DOF)
+  {const fg=fgC.getContext('2d');fg.setTransform(1,0,0,1,0,0);fg.clearRect(0,0,W,H);setLayer(fg,cam,1.35);
+    fg.lineCap='round';for(const rd of reeds){fg.save();fg.translate(rd.x,WATER+640);const sw=Math.sin(step12(t)*3+rd.x)*0.05;fg.strokeStyle=shade('#1c2418',t);for(let k=0;k<4;k++){fg.lineWidth=10-k;fg.beginPath();fg.moveTo(k*10-15,0);fg.quadraticCurveTo(k*12-10,-rd.h*0.6,(k-1.5)*30+sw*rd.h,-rd.h*(1+k*0.2));fg.stroke()}fg.restore()}
+    g.setTransform(1,0,0,1,0,0);g.filter='blur(8px)';g.drawImage(fgC,0,0);g.filter='none'}
+  g.setTransform(1,0,0,1,0,0);
+  if(s.dawn>0){g.globalCompositeOperation='screen';const rg=g.createRadialGradient(W*0.9,H*0.45,10,W*0.9,H*0.45,1500);rg.addColorStop(0,`rgba(255,200,110,${0.25*s.dawn})`);rg.addColorStop(1,'rgba(255,170,80,0)');g.fillStyle=rg;g.fillRect(0,0,W,H);g.globalCompositeOperation='source-over'}
+  if(t>28.55&&t<29.1){g.fillStyle=`rgba(255,240,200,${0.5*(1-win(t,28.55,29.1))})`;g.fillRect(0,0,W,H)}
+}
+
+// ===================== UI: captions, cards =====================
+function ornament(g,x,y,s,col,alpha=1){g.save();g.translate(x,y);g.scale(s,s);g.globalAlpha*=alpha;g.strokeStyle=col;g.lineWidth=7;g.lineCap='round';
+  for(const sx of[-1,1]){g.beginPath();g.moveTo(0,10);g.bezierCurveTo(sx*0,-20,sx*40,-40,sx*50,-10);g.bezierCurveTo(sx*56,10,sx*30,18,sx*26,0);g.stroke()}
+  g.beginPath();g.moveTo(0,10);g.lineTo(0,34);g.stroke();g.restore()}
+function strip(key,w,h){if(!strips[key])strips[key]=jitter([[0,0],[w,0],[w,h],[0,h]],key.length*97+w,3.2,9);return strips[key]}
+const HI=/^(lake|scarf|arrow|riddle)$/i;
+const CAPS=[
+ {a:3.2,b:5.6,l:['At Lake Burabay stands','a tall rock: Оқжетпес.']},
+ {a:5.7,b:8.2,l:['One legend says: Abylai Khan’s','army won a battle.']},
+ {a:8.6,b:10.7,l:['Among the captives','was a beautiful girl.']},
+ {a:10.8,b:13.0,l:['Many warriors','wanted to marry her.']},
+ {a:13.4,b:15.6,l:['She tied her white scarf','on top of the rock.']},
+ {a:15.7,b:17.8,l:['“Hit my scarf with an arrow,','and I’ll marry you!”']},
+ {a:18.2,b:21.4,l:['The warriors shot','again and again…']},
+ {a:21.8,b:24.0,l:['…but no arrow','reached the top!']},
+ {a:24.1,b:26.2,l:['So the rock is called']},
+ {a:26.6,b:28.4,l:['Then the girl leapt','from the rock into the lake.']},
+ {a:28.6,b:30.4,l:['Where she fell, a stone rose','from the water: Жұмбақтас.']},
+ {a:30.9,b:32.7,l:['Жұмбақтас means “riddle stone”.','From one side: a young girl…']},
+ {a:32.8,b:34.6,l:['…from another,','an old woman!']},
+];
+const CARDS=[
+ {a:4.3,b:7.9,en:'LAKE',ip:'/leɪk/',kz:'көл'},
+ {a:14.3,b:17.6,en:'SCARF',ip:'/skɑːf/',kz:'орамал'},
+ {a:19.1,b:23.6,en:'ARROW',ip:'/ˈærəʊ/',kz:'жебе'},
+ {a:31.3,b:34.5,en:'RIDDLE',ip:'/ˈrɪdl/',kz:'жұмбақ'},
+];
+function drawCaption(g,c,t){if(t<c.a-0.01||t>c.b+0.3)return;let fs=50;g.font=`700 ${fs}px Lora`;
+  let widths=c.l.map(s=>g.measureText(s).width);if(Math.max(...widths)>800){fs=Math.floor(50*800/Math.max(...widths));g.font=`700 ${fs}px Lora`;widths=c.l.map(s=>g.measureText(s).width)}
+  const lh=fs*1.32;const w=Math.max(...widths)+70,h=c.l.length*lh+44;
+  const cx=495,y0=300;const u=eOut(win(t,c.a,c.a+0.28));const out=eOut(win(t,c.b,c.b+0.28));
+  g.save();g.translate(cx,y0-out*40);g.globalAlpha=1-out;g.rotate(-0.012);
+  g.save();g.scale(u,1);g.translate(-w/2,0);paper(g,strip('cap'+c.a,Math.round(w),Math.round(h)),C.cream,{sb:14,sy:8,shc:'rgba(0,0,0,.35)'});g.restore();
+  let y=30;g.textBaseline='top';g.textAlign='left';
+  let k=0;c.l.forEach((line,li)=>{const words=line.split(' ');g.font=`700 ${fs}px Lora`;let x=-widths[li]/2;
+    words.forEach(wd=>{g.font=`700 ${fs}px Lora`;const tw=g.measureText(wd+' ').width;const st=c.a+0.18+k*0.075;const p=eBack(win(t,st,st+0.32));
+      if(p>0){g.save();g.globalAlpha=(1-out)*clamp(p);g.translate(x,y+li*lh+(1-p)*-26);g.rotate((1-p)*-0.12);
+        const bare=wd.replace(/[.,!?:…”“]+$/,'').replace(/^[…“]+/,'');const hi=HI.test(bare);g.fillStyle=hi?C.felt:C.ink;g.fillText(wd,0,0);
+        if(hi){const lead=wd.match(/^[…“]+/);const off=lead?g.measureText(lead[0]).width:0;g.fillRect(off,fs*1.08,g.measureText(bare).width,4)}g.restore()}
+      x+=tw;k++})});
+  g.restore()}
+function drawCard(g,c,t){if(t<c.a||t>c.b+0.4)return;const inn=spring(t-c.a,10,5.5);const out=eOut(win(t,c.b,c.b+0.35));
+  g.save();const x=110+(1-clamp(inn,0,1.2))*-900+out*1100,y=1240-out*80;
+  g.translate(x+325,y-60);g.rotate(Math.sin((t-c.a)*7)*Math.exp(-(t-c.a)*2.6)*0.25-0.035);g.translate(-325,60);
+  g.strokeStyle='rgba(244,233,212,.8)';g.lineWidth=3;g.beginPath();g.moveTo(325,-120);g.lineTo(325,24);g.stroke();
+  paper(g,cardPoly,C.cream,{sb:18,sy:10,shc:'rgba(0,0,0,.4)'});
+  g.fillStyle='#2b2b2b';g.beginPath();g.arc(325,28,10,0,7);g.fill();
+  paper(g,jitter([[0,190],[650,190],[650,250],[0,250]],c.a*10|0,1.6,9),C.felt,{shadow:false,light:false});
+  g.textAlign='center';g.textBaseline='alphabetic';
+  g.fillStyle=C.ink;g.font='800 84px Mont';g.fillText(c.en,325,132);
+  g.font='italic 500 38px Lora';g.fillStyle='#6b5a4a';g.fillText(c.ip,325,178);
+  g.font='700 44px Lora';g.fillStyle=C.cream;g.fillText(c.kz,325,236);
+  ornament(g,50,92,.55,C.felt,.8);ornament(g,600,92,.55,C.felt,.8);
+  g.restore()}
+function outlined(g,s,x,y,font,fill,lw=14){g.font=font;g.lineWidth=lw;g.strokeStyle='rgba(12,10,40,.85)';g.lineJoin='round';g.strokeText(s,x,y);g.fillStyle=fill;g.fillText(s,x,y)}
+function drawHook(g,t){if(t>3.3)return;const out=eOut(win(t,2.9,3.2));g.save();g.globalAlpha=1-out;g.translate(0,-out*60);
+  g.textAlign='center';g.textBaseline='alphabetic';
+  const items=[{s:'Why can’t an',y:430,f:'800 76px Mont',c:C.cream,t:0.04,max:820},{s:'ARROW',y:600,f:'900 168px Mont',c:C.saffron,t:0.3,max:840},{s:'reach this rock?',y:710,f:'800 76px Mont',c:C.cream,t:0.55,max:820}];
+  for(const it of items){const p=eBack(win(t,it.t,it.t+0.3));if(p<=0)continue;g.save();g.translate(495,it.y);g.font=it.f;const mw=g.measureText(it.s).width;const fit=Math.min(1,it.max/mw);g.scale(p*fit,p*fit);g.rotate((1-p)*0.2);
+    if(it.s==='ARROW'){// the word itself "falls short": rises then sags at the stall
+      const st=arrowState(0,t);if(st&&st.stall)g.rotate(Math.sin(step12(t)*30)*0.02*clamp(2-(t-1.6)))}
+    outlined(g,it.s,0,0,it.f,it.c);g.restore()}
+  const kp=eOut(win(t,1.15,1.45));if(kp>0){g.globalAlpha=(1-out)*kp;outlined(g,'Оқжетпес пен Жұмбақтас',495,810+(1-kp)*20,'italic 700 54px Lora','#ffd885',10)}
+  g.restore()}
+function drawName(g,t){if(t<24.2||t>26.5)return;const out=eOut(win(t,26.15,26.45));g.save();g.globalAlpha=1-out;g.textAlign='center';g.textBaseline='alphabetic';
+  const letters='ОҚЖЕТПЕС'.split('');g.font='900 150px Mont';const tw=g.measureText('ОҚЖЕТПЕС').width;const sc=Math.min(1,840/tw);let x=495-tw*sc/2;
+  letters.forEach((L,i)=>{const p=eBack(win(t,24.35+i*0.06,24.65+i*0.06));if(p<=0){x+=g.measureText(L).width*sc;return}const lw=g.measureText(L).width*sc;
+    g.save();g.translate(x+lw/2,700-(1-p)*180);g.scale(sc,sc);g.rotate((1-p)*(i%2?0.3:-0.3));outlined(g,L,0,0,'900 150px Mont',i<2?C.saffron:C.cream,16);g.restore();x+=lw});
+  const q=eOut(win(t,25.0,25.35));if(q>0){g.globalAlpha=(1-out)*q;outlined(g,'“the arrow won’t reach”',495,810+(1-q)*20,'italic 700 60px Lora','#ffd885',10);
+    // little arrow that falls short under the text
+    const u=clamp((t-25.1)/0.9);const ax=lerp(180,700,eOut(u));const ay=900+Math.max(0,u-0.7)*400;g.save();drawArrow(g,ax,ay,u>0.7?(u-0.7)*2.5:0,q,0,1.2);g.restore()}
+  g.restore()}
+function drawEnd(g,t){if(t<34.8)return;const u=spring(t-34.8,9,6);g.save();g.translate(80,360+(1-clamp(u))*1400);g.rotate(0.012*(1-clamp(u)));
+  paper(g,endPanel,C.cream,{sb:24,sy:14,shc:'rgba(0,0,0,.45)'});
+  g.textAlign='center';g.fillStyle=C.ink;g.font='800 66px Mont';g.fillText('4 NEW WORDS',415,120);
+  ornament(g,415,170,.8,C.felt,1);
+  const rows=[['lake','көл'],['scarf','орамал'],['arrow','жебе'],['riddle','жұмбақ']];
+  rows.forEach((r,i)=>{const st=35.1+i*0.3;const p=eBack(win(t,st,st+0.3));if(p<=0)return;g.save();g.globalAlpha=clamp(p);g.translate(415,300+i*130);g.scale(p,p);
+    g.font='800 58px Mont';g.textAlign='right';g.fillStyle=C.ink;g.fillText(r[0],-62,0);g.textAlign='center';g.fillStyle=C.felt;g.fillText('—',-30,0);
+    g.font='700 50px Lora';g.textAlign='left';g.fillStyle='#7a3a20';g.fillText(r[1],4,0);g.restore()});
+  const cp=eOut(win(t,36.3,36.6));g.globalAlpha=cp;paper(g,jitter([[60,840],[770,840],[770,940],[60,940]],5005,2,9),C.felt,{sb:10});
+  g.fillStyle=C.cream;g.font='800 46px Mont';g.textAlign='center';g.fillText('Save it & test yourself!',415,908);
+  g.globalAlpha=clamp((t-35.0)*3);g.fillStyle='#6b5a4a';g.font='italic 600 34px Lora';g.fillText('English through Kazakh Legends',415,1030);g.fillText('Аңыздар арқылы ағылшын тілі',415,1078);
+  g.restore()}
+function drawUI(g,t){g.setTransform(1,0,0,1,0,0);drawHook(g,t);drawName(g,t);for(const c of CAPS)drawCaption(g,c,t);for(const c of CARDS)drawCard(g,c,t);drawEnd(g,t)}
+function finish(g,t){g.setTransform(1,0,0,1,0,0);
+  g.globalCompositeOperation='overlay';g.globalAlpha=0.16;const ox=(step12(t)*977%200)|0,oy=(step12(t)*631%200)|0;g.drawImage(grain,-ox,-oy,W+400,H+400);g.globalAlpha=1;g.globalCompositeOperation='source-over';
+  const vg=g.createRadialGradient(W/2,H*0.47,H*0.32,W/2,H/2,H*0.78);vg.addColorStop(0,'rgba(0,0,0,0)');vg.addColorStop(1,'rgba(6,4,24,0.42)');g.fillStyle=vg;g.fillRect(0,0,W,H)}
+
+// ===================== render =====================
+function camSpeed(t){const a=camAt(t),b=camAt(t+1/FPS);const dz=Math.abs(Math.log(b.z/a.z))*900;return Math.hypot((b.x-a.x)*a.z,(b.y-a.y)*a.z)+dz}
+window.renderAt=function(t){const sp=camSpeed(t);let n=sp>45?6:sp>18?4:1;
+  if(n===1){drawWorld(ctx,t)}else{const sh=0.55/FPS;ctx.setTransform(1,0,0,1,0,0);
+    for(let i=0;i<n;i++){const ts=t-sh/2+sh*i/(n-1);drawWorld(bctx,ts);ctx.globalAlpha=1/(i+1);ctx.drawImage(buf,0,0);}ctx.globalAlpha=1}
+  finish(ctx,t);drawUI(ctx,t);return n};
+window.ready=document.fonts.load('700 40px Lora').then(()=>document.fonts.load('italic 600 40px Lora')).then(()=>document.fonts.load('italic 700 40px Lora')).then(()=>document.fonts.load('italic 500 40px Lora')).then(()=>document.fonts.load('800 40px Mont')).then(()=>document.fonts.load('900 40px Mont')).then(()=>document.fonts.ready).then(()=>{renderAt(0);return document.fonts.check('800 40px Mont')&&document.fonts.check('700 40px Lora')});
+if(location.hash==='#play'){let t0=performance.now();(function loop(){const t=((performance.now()-t0)/1000)%DUR;renderAt(t);requestAnimationFrame(loop)})()}
+</script></body></html>
