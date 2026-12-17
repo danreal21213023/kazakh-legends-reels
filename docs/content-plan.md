@@ -39,7 +39,7 @@ Focus: one common mistake or rule per video, especially ones Kazakh- and Russian
 | B5 | make vs do | *do a mistake* | posted 2026-12-09 | make a mistake / do homework |
 | B6 | much vs many | *many money* | posted 2026-12-11 | countable vs uncountable |
 | B7 | "explain me" ✗ → "explain to me" | *Explain me this rule* | posted 2026-12-16 | explain sth to sb |
-| B8 | since vs for | *I live here since 3 years* | planned | for + period, since + point; Present Perfect |
+| B8 | since vs for | *I live here since 3 years* | queued 2026-12-18 | for + period, since + point; Present Perfect |
 | B9 | in / on / at for time | *in Monday, at 2020* | planned | at 5 pm, on Monday, in May |
 | B10 | say vs tell | *He said me* | planned | tell sb, say (to sb) |
 | B11 | "people is" ✗ → "people are" | *People is kind* | planned | people = plural |
